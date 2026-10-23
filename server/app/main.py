@@ -1,5 +1,10 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
+from app.auth.supabase import verify_session
+from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.intent.claude import ClaudeIntentParser
 from app.routes.auth import router as auth_router
 from app.stt.deepgram import DeepgramTranscriber
@@ -11,25 +16,62 @@ app.include_router(auth_router)
 _intent_parser = ClaudeIntentParser()
 _validator = ActionValidator()
 
+# How far around "now" to pull events for resolving references like "my 3pm"
+# or "next Thursday" against the user's real calendar.
+_CONTEXT_WINDOW_PAST = timedelta(days=1)
+_CONTEXT_WINDOW_FUTURE = timedelta(days=14)
+
 
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
 
 
+async def _authenticate(access_token: str) -> dict:
+    """Returns {"id", "email"} for the handshake's Supabase session token.
+    Raises ValueError if it's missing or invalid.
+    """
+    if not access_token:
+        raise ValueError("Missing access_token in handshake.")
+    return await verify_session(access_token)
+
+
+async def _fetch_calendar_context(user_id: str) -> tuple[dict, set[str]]:
+    """The server resolves calendar context itself, from the user's real
+    Google Calendar, rather than trusting whatever the client claims, since
+    calendar context beats prompting. Raises NoLinkedGoogleAccount
+    if the user hasn't completed Google sign-in yet.
+    """
+    calendar = await GoogleCalendarClient.for_user(user_id)
+    now = datetime.now(timezone.utc)
+    events = await asyncio.to_thread(
+        calendar.list_events, now - _CONTEXT_WINDOW_PAST, now + _CONTEXT_WINDOW_FUTURE
+    )
+    calendar_context = {"now": now.isoformat(), "events": events}
+    existing_event_ids = {event["id"] for event in events}
+    return calendar_context, existing_event_ids
+
+
 @app.websocket("/ws/voice")
 async def voice_session(ws: WebSocket) -> None:
-    """One push-to-talk session: client streams raw audio in, server streams
-    interim transcripts back, then on the final transcript runs intent parsing
-    and validation and sends the resulting actions back for apply/confirm.
+    """One push-to-talk session: the client authenticates, the server fetches
+    the user's real calendar for context, then streams audio in and
+    transcript/action events back out.
 
-    First message from the client must be a JSON calendar-context payload
-    (current events + existing event IDs); every message after that is a raw
-    audio chunk until the client sends the sentinel text message "__end__".
+    First client message must be {"access_token": "<supabase session token>"}.
+    Every message after that is a raw audio chunk until the client sends the
+    sentinel text message "__end__".
     """
     await ws.accept()
-    calendar_context = await ws.receive_json()
-    existing_event_ids = set(calendar_context.get("event_ids", []))
+    handshake = await ws.receive_json()
+
+    try:
+        user = await _authenticate(handshake.get("access_token", ""))
+        calendar_context, existing_event_ids = await _fetch_calendar_context(user["id"])
+    except (ValueError, NoLinkedGoogleAccount) as exc:
+        await ws.send_json({"type": "error", "message": str(exc)})
+        await ws.close()
+        return
 
     transcriber = DeepgramTranscriber()
     final_transcript_parts: list[str] = []

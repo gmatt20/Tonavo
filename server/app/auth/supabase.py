@@ -4,6 +4,7 @@ verified session is also how we know which Google account to act on.
 """
 
 from supabase import AsyncClient, create_async_client
+from supabase_auth.errors import AuthError
 
 from app.config import settings
 
@@ -21,9 +22,15 @@ async def get_supabase_client() -> AsyncClient:
 
 
 async def verify_session(access_token: str) -> dict:
-    """Return {"id", "email"} for a client-supplied session token, or raise."""
+    """Return {"id", "email"} for a client-supplied session token, or raise
+    ValueError. An invalid/expired token makes the SDK raise AuthError, not
+    return None — None only happens for an empty token with no session.
+    """
     client = await get_supabase_client()
-    response = await client.auth.get_user(access_token)
+    try:
+        response = await client.auth.get_user(access_token)
+    except AuthError as exc:
+        raise ValueError("Invalid or expired session.") from exc
     if response is None:
         raise ValueError("Invalid or expired session.")
     return {"id": response.user.id, "email": response.user.email}
