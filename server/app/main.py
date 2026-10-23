@@ -1,10 +1,12 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from app.intent.claude import ClaudeIntentParser
+from app.routes.auth import router as auth_router
 from app.stt.deepgram import DeepgramTranscriber
 from app.validator import ActionValidator
 
 app = FastAPI(title="Tonavo server")
+app.include_router(auth_router)
 
 _intent_parser = ClaudeIntentParser()
 _validator = ActionValidator()
