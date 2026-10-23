@@ -60,3 +60,20 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Python / server
+server/.venv/
+server/__pycache__/
+server/**/__pycache__/
+server/.pytest_cache/
+server/*.egg-info/
+.env
+*.env
+!*.env.example
+
+# Swift Package Manager (client)
+client/.build/
+client/.swiftpm/
+
+# macOS
+.DS_Store
