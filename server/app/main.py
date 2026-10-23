@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from googleapiclient.errors import HttpError
 
 from app.auth.supabase import verify_session
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
@@ -70,6 +71,11 @@ async def voice_session(ws: WebSocket) -> None:
         calendar_context, existing_event_ids = await _fetch_calendar_context(user["id"])
     except (ValueError, NoLinkedGoogleAccount) as exc:
         await ws.send_json({"type": "error", "message": str(exc)})
+        await ws.close()
+        return
+    except HttpError as exc:
+        # e.g. the Calendar API isn't enabled yet, or the grant was revoked.
+        await ws.send_json({"type": "error", "message": f"Google Calendar error: {exc.reason}"})
         await ws.close()
         return
 

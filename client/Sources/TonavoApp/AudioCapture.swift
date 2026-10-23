@@ -24,15 +24,29 @@ final class AudioCapture {
 
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
             guard let self else { return }
-            let outCapacity = AVAudioFrameCount(self.targetFormat.sampleRate * 0.1)
+
+            // Size the output for exactly what this one input buffer can
+            // produce, plus headroom — the ratio can round up.
+            let ratio = self.targetFormat.sampleRate / inputFormat.sampleRate
+            let outCapacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 16
             guard let outBuffer = AVAudioPCMBuffer(pcmFormat: self.targetFormat, frameCapacity: outCapacity) else { return }
 
+            // The input block must return this buffer exactly once, then
+            // signal "no more data" — otherwise the converter keeps re-asking
+            // and re-consumes the same samples to fill outBuffer, producing
+            // stretched/duplicated audio instead of silently erroring.
+            var hasSuppliedInput = false
             var conversionError: NSError?
             converter.convert(to: outBuffer, error: &conversionError) { _, outStatus in
+                if hasSuppliedInput {
+                    outStatus.pointee = .noDataNow
+                    return nil
+                }
+                hasSuppliedInput = true
                 outStatus.pointee = .haveData
                 return buffer
             }
-            if conversionError != nil { return }
+            if conversionError != nil || outBuffer.frameLength == 0 { return }
             if let data = outBuffer.int16ChannelData?[0] {
                 let byteCount = Int(outBuffer.frameLength) * MemoryLayout<Int16>.size
                 self.onChunk?(Data(bytes: data, count: byteCount))

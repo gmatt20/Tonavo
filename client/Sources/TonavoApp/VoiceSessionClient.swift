@@ -84,18 +84,24 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
             switch result {
             case .failure(let error):
                 self.onError?(error.localizedDescription)
-                return
             case .success(let message):
-                self.handle(message)
-                self.receiveLoop()
+                // The server closes the socket right after an "actions" or
+                // "error" message — looping again past that would just race
+                // the close and report a bogus transport error over a
+                // perfectly successful (or already-reported) completion.
+                if !self.handle(message) {
+                    self.receiveLoop()
+                }
             }
         }
     }
 
-    private func handle(_ message: URLSessionWebSocketTask.Message) {
-        guard case .string(let text) = message, let data = text.data(using: .utf8) else { return }
+    /// Returns true if this message ends the session — no more are expected.
+    @discardableResult
+    private func handle(_ message: URLSessionWebSocketTask.Message) -> Bool {
+        guard case .string(let text) = message, let data = text.data(using: .utf8) else { return false }
         guard let type = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let kind = type["type"] as? String else { return }
+              let kind = type["type"] as? String else { return false }
 
         let decoder = JSONDecoder()
         switch kind {
@@ -103,16 +109,19 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
             if let msg = try? decoder.decode(TranscriptMessage.self, from: data) {
                 onTranscript?(msg.text, msg.isFinal)
             }
+            return false
         case "actions":
             if let msg = try? decoder.decode(ActionsMessage.self, from: data) {
                 onActions?(msg)
             }
+            return true
         case "error":
             if let msg = try? decoder.decode(ErrorMessage.self, from: data) {
                 onError?(msg.message)
             }
+            return true
         default:
-            break
+            return false
         }
     }
 }
