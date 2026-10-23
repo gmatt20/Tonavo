@@ -1,6 +1,6 @@
 import Foundation
 
-enum OverlayState {
+enum OverlayState: Equatable {
     case idle
     case connecting
     case listening

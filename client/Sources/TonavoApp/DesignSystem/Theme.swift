@@ -11,8 +11,9 @@ enum Theme {
     /// Ivory. Fixed across appearances.
     static let ivory = Color("BrandIvory", bundle: .module)
 
-    /// Adaptive page background: warm ivory-tinted paper in light mode,
-    /// deep jade in dark mode.
+    /// Adaptive page background: soft off-white in light mode, near-black in
+    /// dark. Deliberately neutral, not brand-colored — jade and gold carry
+    /// the identity as ink and glass tint, never the ground itself.
     static let surface = Color("SurfacePrimary", bundle: .module)
     /// Adaptive primary ink: deep jade in light mode, ivory in dark mode.
     static let ink = Color("TextPrimary", bundle: .module)

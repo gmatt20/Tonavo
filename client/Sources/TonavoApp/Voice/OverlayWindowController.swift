@@ -12,7 +12,7 @@ final class OverlayWindowController {
         if window == nil {
             let hosting = NSHostingView(rootView: OverlayView(model: model))
             let panel = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 360, height: 80),
+                contentRect: NSRect(x: 0, y: 0, width: 400, height: 96),
                 styleMask: [.borderless],
                 backing: .buffered,
                 defer: false
