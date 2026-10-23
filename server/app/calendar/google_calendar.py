@@ -7,13 +7,26 @@ from datetime import datetime
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
+from app.auth.google_tokens import get_refresh_token
+from app.calendar.credentials import credentials_from_refresh_token
 from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, MoveEvent
+
+
+class NoLinkedGoogleAccount(Exception):
+    """Raised when a user has no stored Google refresh token yet."""
 
 
 class GoogleCalendarClient:
     def __init__(self, credentials: Credentials, calendar_id: str = "primary") -> None:
         self._service = build("calendar", "v3", credentials=credentials)
         self._calendar_id = calendar_id
+
+    @classmethod
+    async def for_user(cls, user_id: str, calendar_id: str = "primary") -> "GoogleCalendarClient":
+        refresh_token = await get_refresh_token(user_id)
+        if refresh_token is None:
+            raise NoLinkedGoogleAccount(f"No Google account linked for user {user_id}.")
+        return cls(credentials_from_refresh_token(refresh_token), calendar_id=calendar_id)
 
     def list_events(self, window_start: datetime, window_end: datetime) -> list[dict]:
         result = (
