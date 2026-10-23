@@ -8,10 +8,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioCapture()
     private let overlay = OverlayWindowController()
     private let googleSignIn = GoogleSignInService()
+    private let appState = AppState()
+    private var mainWindow: MainWindowController!
     private var session: VoiceSessionClient?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        // The dashboard is the app's primary presence now (Dock icon, opens
+        // on launch); the menu bar hotkey/status item remains a feature
+        // alongside it, not the app's only interface.
+        NSApp.setActivationPolicy(.regular)
+        mainWindow = MainWindowController(appState: appState, onSignIn: { [weak self] in self?.signInWithGoogle() })
+        mainWindow.show()
+
         setUpStatusItem()
         hotkey.onPressStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
@@ -20,21 +28,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.endSession() }
         }
         hotkey.start()
-        Task { await refreshSignInMenuItem() }
+        Task { await refreshSignInStatus() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         hotkey.stop()
     }
 
+    /// Closing the dashboard window must not quit the app — push-to-talk
+    /// keeps working from the menu bar regardless.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { mainWindow.show() }
+        return true
+    }
+
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "mic.circle", accessibilityDescription: "Tonavo")
+
+        let openWindow = NSMenuItem(title: "Open Tonavo", action: #selector(openMainWindow), keyEquivalent: "")
+        openWindow.target = self
 
         let signIn = NSMenuItem(title: "Sign in with Google…", action: #selector(signInWithGoogle), keyEquivalent: "")
         signIn.target = self
 
         let menu = NSMenu()
+        menu.addItem(openWindow)
         menu.addItem(signIn)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Tonavo", action: #selector(quit), keyEquivalent: "q"))
@@ -44,8 +67,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         signInMenuItem = signIn
     }
 
-    private func refreshSignInMenuItem() async {
+    @objc private func openMainWindow() {
+        mainWindow.show()
+    }
+
+    private func refreshSignInStatus() async {
         let isSignedIn = await googleSignIn.currentAccessTokenIfSignedIn() != nil
+        appState.isSignedIn = isSignedIn
         signInMenuItem?.title = isSignedIn ? "Signed in with Google ✓" : "Sign in with Google…"
         signInMenuItem?.isEnabled = !isSignedIn
     }
@@ -57,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let googleRefreshToken {
                     try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
                 }
-                await refreshSignInMenuItem()
+                await refreshSignInStatus()
             } catch {
                 overlay.model.state = .error("Google sign-in failed: \(error.localizedDescription)")
                 overlay.show()
@@ -110,6 +138,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard client === session else { return }
         audio.stop()
         overlay.model.state = .error(message)
+        appState.history.insert(
+            HistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true),
+            at: 0
+        )
     }
 
     private func endSession() {
@@ -122,12 +154,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func present(_ message: ActionsMessage) {
         let needsConfirmation = message.actions.contains { $0.status == "needs_confirmation" }
         let rejected = message.actions.contains { $0.status == "rejected" }
+
+        let summary: String
+        let isError: Bool
         if rejected {
-            overlay.model.state = .error("Couldn't apply one or more actions.")
+            summary = "Couldn't apply one or more actions."
+            isError = true
         } else if needsConfirmation {
-            overlay.model.state = .result(summary: "Needs confirmation", undoable: false)
+            summary = "Needs confirmation"
+            isError = false
         } else {
-            overlay.model.state = .result(summary: "Done", undoable: true)
+            summary = "Done"
+            isError = false
         }
+
+        overlay.model.state = isError ? .error(summary) : .result(summary: summary, undoable: !needsConfirmation)
+        appState.history.insert(
+            HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
+            at: 0
+        )
     }
 }
