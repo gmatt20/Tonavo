@@ -1,0 +1,43 @@
+import AppKit
+import SwiftUI
+
+/// Small borderless, floating, click-through-ish overlay shown near the top of
+/// the screen while a push-to-talk session is active.
+@MainActor
+final class OverlayWindowController {
+    let model = OverlayModel()
+    private var window: NSWindow?
+
+    func show() {
+        if window == nil {
+            let hosting = NSHostingView(rootView: OverlayView(model: model))
+            let panel = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 360, height: 80),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            panel.contentView = hosting
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.level = .floating
+            panel.hasShadow = true
+            panel.ignoresMouseEvents = false
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
+            window = panel
+        }
+        positionNearTopCenter()
+        window?.orderFrontRegardless()
+    }
+
+    func hide() {
+        window?.orderOut(nil)
+    }
+
+    private func positionNearTopCenter() {
+        guard let window, let screen = NSScreen.main else { return }
+        let x = screen.frame.midX - window.frame.width / 2
+        let y = screen.frame.maxY - 140
+        window.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+}
