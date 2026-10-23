@@ -39,24 +39,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func beginSession() {
         overlay.model.transcript = ""
-        overlay.model.state = .listening
+        overlay.model.state = .connecting
         overlay.show()
 
         let client = VoiceSessionClient()
+        // Mic capture only starts once the server has actually answered —
+        // a dead server must never leave the mic listening into the void.
+        client.onConnected = { [weak self, weak client] in
+            Task { @MainActor in self?.startMic(for: client) }
+        }
         client.onTranscript = { [weak self] text, _ in
             Task { @MainActor in self?.overlay.model.transcript = text }
         }
         client.onActions = { [weak self] message in
             Task { @MainActor in self?.present(message) }
         }
-        client.onError = { [weak self] message in
-            Task { @MainActor in self?.overlay.model.state = .error(message) }
+        client.onError = { [weak self, weak client] message in
+            Task { @MainActor in self?.fail(message, for: client) }
         }
         session = client
         client.start(calendarContext: fetchCalendarContext())
+    }
 
+    private func startMic(for client: VoiceSessionClient?) {
+        guard let client, client === session else { return } // hotkey already released
+        overlay.model.state = .listening
         audio.onChunk = { [weak client] data in client?.sendAudioChunk(data) }
         try? audio.start()
+    }
+
+    private func fail(_ message: String, for client: VoiceSessionClient?) {
+        guard client === session else { return }
+        audio.stop()
+        overlay.model.state = .error(message)
     }
 
     private func endSession() {

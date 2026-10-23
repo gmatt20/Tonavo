@@ -2,6 +2,7 @@ import SwiftUI
 
 enum OverlayState {
     case idle
+    case connecting
     case listening
     case working
     case result(summary: String, undoable: Bool)
@@ -36,6 +37,9 @@ struct OverlayView: View {
         switch model.state {
         case .idle:
             Label("Hold Right Option to talk", systemImage: "mic")
+                .foregroundStyle(.secondary)
+        case .connecting:
+            Label("Connecting…", systemImage: "antenna.radiowaves.left.and.right")
                 .foregroundStyle(.secondary)
         case .listening:
             Label("Listening…", systemImage: "waveform")

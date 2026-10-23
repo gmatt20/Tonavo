@@ -1,29 +1,39 @@
 import Foundation
 
-/// One push-to-talk session over the server's /ws/voice endpoint: sends the
-/// calendar-context handshake, streams mic audio, and surfaces transcript and
-/// action events back to whoever is driving the session (the overlay).
-final class VoiceSessionClient: NSObject, @unchecked Sendable {
+/// One push-to-talk session over the server's /ws/voice endpoint. Waits for
+/// the socket to actually open (`onConnected`) before the caller should start
+/// capturing audio — a dead server must never result in a silently-listening
+/// mic. Once open it sends the calendar-context handshake, streams mic audio,
+/// and surfaces transcript and action events back to the overlay.
+final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    var onConnected: (() -> Void)?
     var onTranscript: ((String, Bool) -> Void)?
     var onActions: ((ActionsMessage) -> Void)?
     var onError: ((String) -> Void)?
 
     private var task: URLSessionWebSocketTask?
-    private let session: URLSession
+    private var urlSession: URLSession!
     private let serverURL: URL
+    private var pendingCalendarContext: [String: Any]?
+    private var isConnected = false
 
     init(serverURL: URL = URL(string: "ws://localhost:8000/ws/voice")!) {
         self.serverURL = serverURL
-        self.session = URLSession(configuration: .default)
         super.init()
+        urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
 
     func start(calendarContext: [String: Any]) {
-        let task = session.webSocketTask(with: serverURL)
+        pendingCalendarContext = calendarContext
+        let task = urlSession.webSocketTask(with: serverURL)
         self.task = task
         task.resume()
-        sendJSON(calendarContext)
-        receiveLoop()
+    }
+
+    /// Give up on a session that never connected (e.g. hotkey released before
+    /// the server answered). Does nothing once a normal `end()` is in flight.
+    func cancel() {
+        task?.cancel(with: .normalClosure, reason: nil)
     }
 
     func sendAudioChunk(_ data: Data) {
@@ -33,9 +43,30 @@ final class VoiceSessionClient: NSObject, @unchecked Sendable {
     }
 
     func end() {
+        guard isConnected else {
+            cancel()
+            return
+        }
         task?.send(.string("__end__")) { [weak self] error in
             if let error { self?.onError?("End failed: \(error.localizedDescription)") }
         }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didOpenWithProtocol protocol: String?
+    ) {
+        isConnected = true
+        guard let context = pendingCalendarContext else { return }
+        sendJSON(context)
+        receiveLoop()
+        onConnected?()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, !isConnected else { return }
+        onError?("Couldn't reach the Tonavo server: \(error.localizedDescription)")
     }
 
     private func sendJSON(_ object: [String: Any]) {
