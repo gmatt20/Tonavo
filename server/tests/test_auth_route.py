@@ -21,7 +21,7 @@ def test_non_bearer_authorization_is_rejected():
     assert response.status_code == 401
 
 
-@patch("app.routes.auth.verify_session", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
 def test_invalid_session_token_is_rejected(mock_verify):
     mock_verify.side_effect = ValueError("Invalid or expired session.")
     response = client.post(
@@ -33,7 +33,7 @@ def test_invalid_session_token_is_rejected(mock_verify):
 
 
 @patch("app.routes.auth.save_refresh_token", new_callable=AsyncMock)
-@patch("app.routes.auth.verify_session", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
 def test_valid_session_stores_the_refresh_token(mock_verify, mock_save):
     mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
 

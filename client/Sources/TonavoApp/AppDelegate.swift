@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioCapture()
     private let overlay = OverlayWindowController()
     private let googleSignIn = GoogleSignInService()
+    private let speechOutput = SpeechOutputService()
     private let appState = AppState()
     private var mainWindow: MainWindowController!
     private var session: VoiceSessionClient?
@@ -142,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             HistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true),
             at: 0
         )
+        speakIfEnabled(message)
     }
 
     private func endSession() {
@@ -173,5 +175,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
             at: 0
         )
+        speakIfEnabled(summary)
+    }
+
+    private func speakIfEnabled(_ text: String) {
+        guard appState.speakRepliesEnabled else { return }
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            await self.speechOutput.speak(text, accessToken: accessToken)
+        }
     }
 }

@@ -1,9 +1,5 @@
 import Foundation
 
-enum AuthAPIError: Error {
-    case requestFailed(status: Int)
-}
-
 enum AuthAPI {
     /// Hands the server the Google refresh token obtained from sign-in, once,
     /// so it can act on the user's Calendar later without them being signed
@@ -18,7 +14,7 @@ enum AuthAPI {
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            throw AuthAPIError.requestFailed(status: status)
+            throw ServerAPIError.requestFailed(status: status)
         }
     }
 }

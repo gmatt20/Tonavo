@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     deepgram_api_key: str = ""
     anthropic_api_key: str = ""
     intent_model: str = "claude-haiku-4-5-20251001"
+    # Flux TTS voice, "flux-{voice}-{language}". Full voice list: Deepgram docs.
+    tts_model: str = "flux-alexis-en"
 
     google_client_id: str = ""
     google_client_secret: str = ""

@@ -11,6 +11,8 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             Divider()
+            settings
+            Divider()
             historyList
         }
         .padding(20)
@@ -30,6 +32,10 @@ struct DashboardView: View {
                 Button("Sign in with Google…", action: onSignIn)
             }
         }
+    }
+
+    private var settings: some View {
+        Toggle("Speak responses aloud", isOn: $appState.speakRepliesEnabled)
     }
 
     private var historyList: some View {

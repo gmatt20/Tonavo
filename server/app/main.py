@@ -8,11 +8,13 @@ from app.auth.supabase import verify_session
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.intent.claude import ClaudeIntentParser
 from app.routes.auth import router as auth_router
+from app.routes.speak import router as speak_router
 from app.stt.deepgram import DeepgramTranscriber
 from app.validator import ActionValidator
 
 app = FastAPI(title="Tonavo server")
 app.include_router(auth_router)
+app.include_router(speak_router)
 
 _intent_parser = ClaudeIntentParser()
 _validator = ActionValidator()
