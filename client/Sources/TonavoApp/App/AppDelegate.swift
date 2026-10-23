@@ -22,10 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow.show()
 
         setUpStatusItem()
-        hotkey.onPressStart = { [weak self] in
+        hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
-        hotkey.onPressEnd = { [weak self] in
+        hotkey.onRecordingStop = { [weak self] in
             Task { @MainActor in self?.endSession() }
         }
         hotkey.start()
@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startMic(for client: VoiceSessionClient?) {
-        guard let client, client === session else { return } // hotkey already released
+        guard let client, client === session else { return } // recording already stopped
         overlay.model.state = .listening
         audio.onChunk = { [weak client] data in client?.sendAudioChunk(data) }
         try? audio.start()

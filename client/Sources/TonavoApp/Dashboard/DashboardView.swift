@@ -42,7 +42,7 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recent commands").font(.headline)
             if appState.history.isEmpty {
-                Text("Hold Right Option anywhere to try one.")
+                Text("Double-press Right Option anywhere to try one.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8)

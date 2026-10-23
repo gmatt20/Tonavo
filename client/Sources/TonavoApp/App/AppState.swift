@@ -19,11 +19,3 @@ final class AppState: ObservableObject {
         speakRepliesEnabled = UserDefaults.standard.bool(forKey: Self.speakRepliesKey)
     }
 }
-
-struct HistoryEntry: Identifiable {
-    let id = UUID()
-    let timestamp = Date()
-    let transcript: String
-    let summary: String
-    let isError: Bool
-}

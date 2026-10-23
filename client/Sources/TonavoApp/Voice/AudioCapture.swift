@@ -1,7 +1,7 @@
 import AVFoundation
 
-/// Captures mic audio while push-to-talk is held and emits 16kHz linear16 PCM
-/// chunks, matching the server's Deepgram stream configuration exactly.
+/// Captures mic audio while a recording session is active and emits 16kHz
+/// linear16 PCM chunks, matching the server's Deepgram stream config exactly.
 final class AudioCapture {
     var onChunk: ((Data) -> Void)?
 

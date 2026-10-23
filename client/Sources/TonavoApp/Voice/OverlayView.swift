@@ -1,19 +1,5 @@
 import SwiftUI
 
-enum OverlayState {
-    case idle
-    case connecting
-    case listening
-    case working
-    case result(summary: String, undoable: Bool)
-    case error(String)
-}
-
-final class OverlayModel: ObservableObject {
-    @Published var state: OverlayState = .idle
-    @Published var transcript: String = ""
-}
-
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
 
@@ -36,7 +22,7 @@ struct OverlayView: View {
     private var statusRow: some View {
         switch model.state {
         case .idle:
-            Label("Hold Right Option to talk", systemImage: "mic")
+            Label("Double-press Right Option to talk", systemImage: "mic")
                 .foregroundStyle(.secondary)
         case .connecting:
             Label("Connecting…", systemImage: "antenna.radiowaves.left.and.right")
