@@ -1,0 +1,45 @@
+import Auth
+import Foundation
+
+/// Signs the user in with Google through Supabase, requesting Calendar
+/// access and offline (refresh-token) consent in the same flow. The session
+/// is persisted in the Keychain by the SDK, so sign-in only happens once.
+@MainActor
+final class GoogleSignInService {
+    private let auth: AuthClient
+
+    init() {
+        auth = AuthClient(
+            configuration: AuthClient.Configuration(
+                url: SupabaseConfig.projectURL.appendingPathComponent("auth/v1"),
+                headers: ["apikey": SupabaseConfig.anonKey],
+                flowType: .pkce,
+                localStorage: KeychainLocalStorage()
+            )
+        )
+    }
+
+    /// The signed-in user's current Supabase access token, refreshing it
+    /// first if it's expired. Throws if nobody is signed in yet.
+    func currentAccessToken() async throws -> String {
+        try await auth.session.accessToken
+    }
+
+    /// Nil if nobody is signed in yet; never throws.
+    func currentAccessTokenIfSignedIn() async -> String? {
+        try? await currentAccessToken()
+    }
+
+    /// Launches the system sign-in sheet. Returns the Supabase access token
+    /// (for our server's websocket) and Google's refresh token (to hand to
+    /// POST /auth/google-token so the server can act on the Calendar later).
+    func signIn() async throws -> (accessToken: String, googleRefreshToken: String?) {
+        let session = try await auth.signInWithOAuth(
+            provider: .google,
+            redirectTo: URL(string: "tonavo://auth-callback"),
+            scopes: "https://www.googleapis.com/auth/calendar.events",
+            queryParams: [("access_type", "offline"), ("prompt", "consent")]
+        )
+        return (session.accessToken, session.providerRefreshToken)
+    }
+}

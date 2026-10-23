@@ -3,8 +3,9 @@ import Foundation
 /// One push-to-talk session over the server's /ws/voice endpoint. Waits for
 /// the socket to actually open (`onConnected`) before the caller should start
 /// capturing audio — a dead server must never result in a silently-listening
-/// mic. Once open it sends the calendar-context handshake, streams mic audio,
-/// and surfaces transcript and action events back to the overlay.
+/// mic. Once open it sends the Supabase access-token handshake (the server
+/// resolves the real calendar context itself), streams mic audio, and
+/// surfaces transcript and action events back to the overlay.
 final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     var onConnected: (() -> Void)?
     var onTranscript: ((String, Bool) -> Void)?
@@ -14,17 +15,17 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     private var task: URLSessionWebSocketTask?
     private var urlSession: URLSession!
     private let serverURL: URL
-    private var pendingCalendarContext: [String: Any]?
+    private var pendingAccessToken: String?
     private var isConnected = false
 
-    init(serverURL: URL = URL(string: "ws://localhost:8000/ws/voice")!) {
+    init(serverURL: URL = ServerConfig.voiceWebSocketURL) {
         self.serverURL = serverURL
         super.init()
         urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
 
-    func start(calendarContext: [String: Any]) {
-        pendingCalendarContext = calendarContext
+    func start(accessToken: String) {
+        pendingAccessToken = accessToken
         let task = urlSession.webSocketTask(with: serverURL)
         self.task = task
         task.resume()
@@ -58,8 +59,8 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         didOpenWithProtocol protocol: String?
     ) {
         isConnected = true
-        guard let context = pendingCalendarContext else { return }
-        sendJSON(context)
+        guard let accessToken = pendingAccessToken else { return }
+        sendJSON(["access_token": accessToken])
         receiveLoop()
         onConnected?()
     }
