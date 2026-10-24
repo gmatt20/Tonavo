@@ -65,7 +65,7 @@ struct OverlayView: View {
         case .idle: "Double-press Right Option to talk"
         case .connecting: "Connecting…"
         case .listening: "Listening…"
-        case .working: "Thinking…"
+        case .working: model.workingStatus
         case .result(let summary, true): summary
         case .result(let summary, false): summary
         case .error(let message): message

@@ -141,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.onTranscript = { [weak self] text, _ in
             Task { @MainActor in self?.overlay.model.transcript = text }
         }
+        client.onStatus = { [weak self] message in
+            Task { @MainActor in self?.overlay.model.workingStatus = message }
+        }
         client.onActions = { [weak self] message in
             Task { @MainActor in self?.present(message) }
         }
@@ -185,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard session != nil else { return } // beginSession bailed out (e.g. not signed in)
         audio.stop()
         overlay.model.state = .working
+        overlay.model.workingStatus = "Thinking…" // the default, until the server reports a real step
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         session?.end()
     }
@@ -288,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         overlay.model.isSpeaking = false
         overlay.model.pendingConfirmations = []
+        overlay.model.workingStatus = "Thinking…"
     }
 
     /// Clears the overlay and cancels whatever it was showing, so dismissing

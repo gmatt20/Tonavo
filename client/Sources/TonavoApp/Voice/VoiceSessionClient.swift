@@ -19,6 +19,7 @@ import Foundation
 final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     var onConnected: (() -> Void)?
     var onTranscript: ((String, Bool) -> Void)?
+    var onStatus: ((String) -> Void)?
     var onActions: ((ActionsMessage) -> Void)?
     var onSpeech: ((Data) -> Void)?
     var onError: ((String) -> Void)?
@@ -126,6 +127,11 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         case "transcript":
             if let msg = try? decoder.decode(TranscriptMessage.self, from: data) {
                 onTranscript?(msg.text, msg.isFinal)
+            }
+            return false
+        case "status":
+            if let msg = try? decoder.decode(StatusMessage.self, from: data) {
+                onStatus?(msg.message)
             }
             return false
         case "actions":

@@ -4,6 +4,11 @@ import Foundation
 final class OverlayModel: ObservableObject {
     @Published var state: OverlayState = .idle
     @Published var transcript: String = ""
+    /// What Tonavo is actually doing right now while `.working` — "Checking
+    /// your calendar…", "Looking at today…", "Updating your calendar…" —
+    /// reported live by the server as it moves through each real step.
+    /// Resets to a plain default the moment a new recording is sent off.
+    @Published var workingStatus: String = "Thinking…"
     /// Live per-bar level, 0...~1 each — mic input while listening, TTS
     /// playback while speaking (never both; one stops before the other
     /// starts). Drives the waveform bars.

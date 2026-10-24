@@ -6,8 +6,18 @@ import pytest
 from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
+from datetime import timedelta
+
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.main import _apply_validated, _authenticate, _compute_focus_window, _final_reply, _synthesize_safely, app
+from app.main import (
+    _apply_validated,
+    _authenticate,
+    _compute_focus_window,
+    _final_reply,
+    _focus_window_label,
+    _synthesize_safely,
+    app,
+)
 from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, QuerySchedule, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
@@ -131,6 +141,27 @@ def test_compute_focus_window_ignores_delete_events_with_no_dates():
 def test_compute_focus_window_uses_only_the_fields_set_on_an_update():
     action = UpdateEvent(confidence=0.9, event_id="evt_1", color_id="5")
     assert _compute_focus_window([action]) is None
+
+
+def test_focus_window_label_is_none_for_no_window():
+    assert _focus_window_label(None) is None
+
+
+def test_focus_window_label_says_today_for_the_actual_current_day():
+    now = datetime.now(timezone.utc)
+    assert _focus_window_label((now, now + timedelta(hours=1))) == "today"
+
+
+def test_focus_window_label_names_the_weekday_for_a_single_other_day():
+    assert _focus_window_label((NOW, LATER)) == NOW.strftime("%A")
+
+
+def test_focus_window_label_says_this_week_for_a_multi_day_span():
+    assert _focus_window_label((NOW, NOW + timedelta(days=6))) == "this week"
+
+
+def test_focus_window_label_names_the_month_for_a_wide_span():
+    assert _focus_window_label((NOW, NOW + timedelta(days=60))) == NOW.strftime("%B")
 
 
 @patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)

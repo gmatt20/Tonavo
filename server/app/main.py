@@ -1,7 +1,7 @@
 import asyncio
 import base64
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from googleapiclient.errors import HttpError
@@ -112,6 +112,24 @@ def _compute_focus_window(actions: list[Action]) -> tuple[datetime, datetime] | 
     return min(dates), max(dates)
 
 
+def _focus_window_label(window: tuple[datetime, datetime] | None) -> str | None:
+    """A short, spoken-sounding name for a focus window — "today," a
+    weekday, "this week," or a month — for the "Looking at ___…" status, so
+    it says what Tonavo is actually looking at instead of a generic label.
+    """
+    if window is None:
+        return None
+    start, end = window
+    span = end - start
+    if span <= timedelta(days=1):
+        if start.date() == datetime.now(timezone.utc).date():
+            return "today"
+        return start.strftime("%A")
+    if span <= timedelta(days=14):
+        return "this week"
+    return start.strftime("%B")
+
+
 async def _synthesize_safely(text: str) -> bytes:
     """TTS is a nice-to-have on top of the text reply, never load-bearing —
     a Deepgram failure here must not take down a session that otherwise
@@ -182,6 +200,7 @@ async def voice_session(ws: WebSocket) -> None:
 
     speculative_audio: asyncio.Task[bytes] | None = None
     try:
+        await ws.send_json({"type": "status", "message": "Checking your calendar…"})
         intent_result = await _intent_parser.parse(transcript, calendar_context)
         # Start speaking the model's optimistic reply now, concurrently with
         # actually applying the actions (real Google Calendar API calls) —
@@ -190,9 +209,21 @@ async def voice_session(ws: WebSocket) -> None:
         # round trip once it already has the text.
         if speak_replies and intent_result.reply:
             speculative_audio = asyncio.create_task(_synthesize_safely(intent_result.reply))
+
+        focus_window = _compute_focus_window(intent_result.actions)
+        focus_label = _focus_window_label(focus_window)
+        if focus_label is not None:
+            await ws.send_json({"type": "status", "message": f"Looking at {focus_label}…"})
+
         validated = _validator.validate_all(intent_result.actions, existing_event_ids)
+        has_writes = any(
+            v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS for v in validated
+        )
+        if has_writes:
+            await ws.send_json({"type": "status", "message": "Updating your calendar…"})
         results = await _apply_validated(calendar, validated)
         reply = _final_reply(intent_result.reply, results)
+        await ws.send_json({"type": "status", "message": "Responding…"})
     except Exception:
         # Anything unexpected here (a malformed model response, a transient
         # API error) must become a clean message, not a dropped connection —
@@ -214,7 +245,6 @@ async def voice_session(ws: WebSocket) -> None:
             audio = await _synthesize_safely(reply)
 
     actions_message: dict = {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
-    focus_window = _compute_focus_window(intent_result.actions)
     if focus_window is not None:
         actions_message["focus_window"] = {"start": focus_window[0].isoformat(), "end": focus_window[1].isoformat()}
 
