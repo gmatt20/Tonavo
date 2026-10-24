@@ -2,6 +2,7 @@ import Foundation
 
 @MainActor
 final class OverlayModel: ObservableObject {
+    @Published var shortcut: VoiceShortcut = .rightOption
     @Published var state: OverlayState = .idle
     @Published var transcript: String = ""
     /// What Tonavo is actually doing right now while `.working` — "Checking

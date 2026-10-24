@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct OnboardingWelcomeView: View {
+    var shortcut: VoiceShortcut = .rightOption
     var onContinue: () -> Void
 
     var body: some View {
@@ -27,7 +28,7 @@ struct OnboardingWelcomeView: View {
                 }
                 .multilineTextAlignment(.center)
 
-                OnboardingWidgetPreview()
+                OnboardingWidgetPreview(shortcut: shortcut)
                     .padding(.vertical, 12)
 
                 VStack(spacing: 16) {

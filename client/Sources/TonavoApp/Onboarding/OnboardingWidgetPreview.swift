@@ -3,6 +3,7 @@ import SwiftUI
 /// The real widget at rest, presented as an illustration. No microphone,
 /// calendar request, or permission prompt is started by this view.
 struct OnboardingWidgetPreview: View {
+    var shortcut: VoiceShortcut = .rightOption
     @StateObject private var model = OverlayModel()
 
     var body: some View {
@@ -15,8 +16,10 @@ struct OnboardingWidgetPreview: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
+        .onAppear { model.shortcut = shortcut }
+        .onChange(of: shortcut) { _, shortcut in model.shortcut = shortcut }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Voice widget preview. Double-press Right Option to talk after setup.")
+        .accessibilityLabel("Voice widget preview. \(shortcut.startInstruction) after setup.")
     }
 }
 

@@ -89,7 +89,7 @@ struct OverlayView: View {
 
     private var headline: String {
         switch model.state {
-        case .idle: "Double-press Right Option to talk"
+        case .idle: model.shortcut.startInstruction
         case .connecting: "Connecting…"
         case .listening: "Listening…"
         case .working: model.workingStatus

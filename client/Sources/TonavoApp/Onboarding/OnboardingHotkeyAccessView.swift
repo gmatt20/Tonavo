@@ -4,6 +4,7 @@ struct OnboardingHotkeyAccessView: View {
     @ObservedObject var permissions: PermissionsModel
     var onBack: () -> Void
     var onContinue: () -> Void
+    var onChooseCombination: (() -> Void)? = nil
 
     var body: some View {
         OnboardingStepLayout(
@@ -36,6 +37,13 @@ struct OnboardingHotkeyAccessView: View {
                     .foregroundStyle(.secondary)
                 Button("Show Tonavo in Finder", action: permissions.revealApplication)
                     .buttonStyle(.glass)
+                if let onChooseCombination {
+                    Button("Use a key combination instead", action: onChooseCombination)
+                        .buttonStyle(.plain)
+                    Text("A registered key combination works without Input Monitoring.")
+                        .font(Theme.TypeScale.body)
+                        .foregroundStyle(.secondary)
+                }
             }
             if let error = permissions.settingsError {
                 Text(error).font(Theme.TypeScale.body).foregroundStyle(.secondary)

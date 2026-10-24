@@ -50,7 +50,32 @@ final class HotkeyManager {
     /// type-level doc comment.
     var shouldCancelAndRestart: (() -> Bool)?
 
-    private let pushToTalkKeyCode: UInt16 = 0x3D // Right Option
+    var isRecordingShortcut: (() -> Bool)?
+    var onExistingShortcutRecorded: (() -> Void)?
+    private var shortcut: VoiceShortcut = .rightOption
+    private var registration: RegisteredHotkey?
+
+    func configure(shortcut: VoiceShortcut) throws {
+        guard self.shortcut != shortcut else { return }
+        let replacement: RegisteredHotkey?
+        if case .combination(let combination) = shortcut {
+            replacement = try RegisteredHotkey(combination) { [weak self] in
+                guard let self else { return }
+                if self.isRecordingShortcut?() == true {
+                    self.onExistingShortcutRecorded?()
+                } else {
+                    self.handlePress(singlePress: true)
+                }
+            }
+        } else {
+            replacement = nil
+        }
+        registration?.stop()
+        registration = replacement
+        resetRecording()
+        self.shortcut = shortcut
+        if shortcut.requiresDoublePress { globalMonitor.start() } else { globalMonitor.stop() }
+    }
     private let doublePressWindow: TimeInterval = 0.4
     /// The window for the *second* press of "press again to close" — kept
     /// separate from, and longer than, `doublePressWindow`. Starting fresh
@@ -69,7 +94,7 @@ final class HotkeyManager {
     func start() {
         // Idempotent: returning from System Settings can install the missing
         // global monitor while keeping the foreground shortcut alive.
-        globalMonitor.start()
+        if shortcut.requiresDoublePress { globalMonitor.start() }
         if localMonitor == nil {
             localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
                 MainActor.assumeIsolated { self?.handle(event) }
@@ -80,6 +105,8 @@ final class HotkeyManager {
 
     func stop() {
         globalMonitor.stop()
+        registration?.stop()
+        registration = nil
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         localMonitor = nil
         pendingContinue?.cancel()
@@ -96,11 +123,12 @@ final class HotkeyManager {
     }
 
     private func handle(_ event: NSEvent) {
-        guard event.keyCode == pushToTalkKeyCode else { return }
-        // flagsChanged fires on both key-down and key-up for a modifier;
-        // only the down edge counts as "a press" for this toggle gesture.
-        guard event.modifierFlags.contains(.option) else { return }
+        guard shortcut.isPress(keyCode: event.keyCode, flags: event.modifierFlags.rawValue) else { return }
+        handlePress(singlePress: false)
+    }
 
+    private func handlePress(singlePress: Bool) {
+        guard isRecordingShortcut?() != true else { return }
         if isRecording {
             isRecording = false
             lastPressAt = nil
@@ -110,10 +138,20 @@ final class HotkeyManager {
 
         let shouldCancel = shouldCancelAndRestart?() == true
         if shouldCancel || isShowingResult?() == true {
+            if singlePress {
+                isRecording = true
+                if shouldCancel { onCancelAndRestart?() } else { onRecordingStart?() }
+                return
+            }
             handleContinuablePress(shouldCancelAndRestart: shouldCancel)
             return
         }
 
+        if singlePress {
+            isRecording = true
+            onRecordingStart?()
+            return
+        }
         let now = Date()
         if let lastPressAt, now.timeIntervalSince(lastPressAt) <= doublePressWindow {
             isRecording = true

@@ -27,6 +27,7 @@ struct SettingsView: View {
                     microphoneSection
                     timeZoneSection
                     speakRepliesSection
+                    ShortcutPreferencesView(appState: appState)
                     Divider()
                     AccountSettingsSection(
                         isSignedIn: appState.isSignedIn, actions: accountActions,

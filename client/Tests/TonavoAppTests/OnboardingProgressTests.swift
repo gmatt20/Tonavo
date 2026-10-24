@@ -62,7 +62,14 @@ struct OnboardingProgressTests {
             #expect(OnboardingProgress(defaults: defaults).presentedStep == .inputMonitoring)
             progress.finishHotkeyAccess()
             #expect(progress.step == .shortcut)
-            #expect(progress.presentedStep == nil) // next incremental screen is pending
+            #expect(progress.presentedStep == .shortcut)
+            progress.finishShortcut()
+            #expect(OnboardingProgress(defaults: defaults).presentedStep == .firstConversation)
+            progress.finishFirstConversation()
+            #expect(OnboardingProgress(defaults: defaults).presentedStep == .completion)
+            progress.finishSetup()
+            #expect(OnboardingProgress(defaults: defaults).presentedStep == nil)
+            #expect(progress.step == .completed)
         }
     }
 

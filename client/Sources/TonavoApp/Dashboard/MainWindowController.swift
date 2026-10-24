@@ -9,6 +9,9 @@ final class MainWindowController {
     private let onboarding: OnboardingProgress
     private let connection: CalendarConnectionModel
     private let permissions: PermissionsModel
+    private let firstConversation: FirstConversationModel
+    private let overlay: OverlayModel
+    private let onEndOnboardingConversation: () -> Void
     private let onSignIn: () -> Void
     private let accountActions: AccountSettingsActions
     private let onUndoToggle: (UUID) -> Void
@@ -17,13 +20,17 @@ final class MainWindowController {
     private var window: NSWindow?
 
     init(
-        appState: AppState, onboarding: OnboardingProgress, connection: CalendarConnectionModel, permissions: PermissionsModel, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
+        appState: AppState, onboarding: OnboardingProgress, connection: CalendarConnectionModel, permissions: PermissionsModel,
+        firstConversation: FirstConversationModel, overlay: OverlayModel, onEndOnboardingConversation: @escaping () -> Void, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
         onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void
     ) {
         self.appState = appState
         self.onboarding = onboarding
         self.connection = connection
         self.permissions = permissions
+        self.firstConversation = firstConversation
+        self.overlay = overlay
+        self.onEndOnboardingConversation = onEndOnboardingConversation
         self.onSignIn = onSignIn
         self.accountActions = accountActions
         self.onUndoToggle = onUndoToggle
@@ -35,7 +42,9 @@ final class MainWindowController {
         if window == nil {
             let hosting = NSHostingView(
                 rootView: MainAppView(
-                    appState: appState, onboarding: onboarding, connection: connection, permissions: permissions, onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
+                    appState: appState, onboarding: onboarding, connection: connection, permissions: permissions,
+                    firstConversation: firstConversation, overlay: overlay, onEndOnboardingConversation: onEndOnboardingConversation,
+                    onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
                     onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
                 )
             )

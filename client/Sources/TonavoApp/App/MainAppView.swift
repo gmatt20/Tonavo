@@ -7,6 +7,9 @@ struct MainAppView: View {
     @ObservedObject var onboarding: OnboardingProgress
     @ObservedObject var connection: CalendarConnectionModel
     @ObservedObject var permissions: PermissionsModel
+    @ObservedObject var firstConversation: FirstConversationModel
+    var overlay: OverlayModel
+    var onEndOnboardingConversation: () -> Void
     var onSignIn: () -> Void
     var accountActions: AccountSettingsActions
     var onUndoToggle: (UUID) -> Void
@@ -17,7 +20,7 @@ struct MainAppView: View {
         Group {
             switch onboarding.presentedStep {
             case .welcome:
-                OnboardingWelcomeView(onContinue: onboarding.finishWelcome)
+                OnboardingWelcomeView(shortcut: appState.voiceShortcut, onContinue: onboarding.finishWelcome)
                     .safeAreaPadding(.top, 24)
             case .googleAccount:
                 OnboardingAccountView(connection: connection, onBack: onboarding.showWelcome, onContinue: continueAccount)
@@ -29,7 +32,20 @@ struct MainAppView: View {
                 OnboardingMicrophoneView(permissions: permissions, onBack: onboarding.showTimeZone, onContinue: onboarding.finishMicrophone)
                     .safeAreaPadding(.top, 24)
             case .inputMonitoring:
-                OnboardingHotkeyAccessView(permissions: permissions, onBack: onboarding.showMicrophone, onContinue: onboarding.finishHotkeyAccess)
+                OnboardingHotkeyAccessView(permissions: permissions, onBack: onboarding.showMicrophone, onContinue: onboarding.finishHotkeyAccess, onChooseCombination: onboarding.showShortcut)
+                    .safeAreaPadding(.top, 24)
+            case .shortcut:
+                OnboardingShortcutView(appState: appState, onBack: onboarding.showHotkeyAccess, onContinue: continueShortcut)
+                    .safeAreaPadding(.top, 24)
+            case .firstConversation:
+                OnboardingFirstConversationView(
+                    appState: appState, conversation: firstConversation, overlay: overlay,
+                    onBack: onboarding.showShortcut, onContinue: onboarding.finishFirstConversation
+                )
+                .safeAreaPadding(.top, 24)
+                .onDisappear(perform: onEndOnboardingConversation)
+            case .completion:
+                OnboardingCompletionView(shortcut: appState.voiceShortcut, onFinish: onboarding.finishSetup)
                     .safeAreaPadding(.top, 24)
             default:
                 DashboardView(
@@ -40,6 +56,15 @@ struct MainAppView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.surface)
+    }
+
+    private func continueShortcut() {
+        permissions.refresh()
+        guard !appState.voiceShortcut.requiresDoublePress || permissions.hotkeyGranted else {
+            onboarding.showHotkeyAccess()
+            return
+        }
+        onboarding.finishShortcut()
     }
 
     private func continueAccount() {

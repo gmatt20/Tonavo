@@ -4,9 +4,32 @@ import Foundation
 /// sign-in status and session history each have exactly one source of truth.
 @MainActor
 final class AppState: ObservableObject {
+    private let defaults: UserDefaults
+    private static let voiceShortcutKey = "voiceShortcut"
     private static let speakRepliesKey = "speakRepliesEnabled"
     private static let selectedMicrophoneUIDKey = "selectedMicrophoneUID"
     private static let timeZoneOverrideKey = "timeZoneOverride"
+
+    var onShortcutChangeRequested: ((VoiceShortcut) throws -> Void)?
+    @Published var isRecordingShortcut = false
+    @Published var shortcutError: String?
+    @Published private(set) var voiceShortcut: VoiceShortcut
+
+    func setShortcut(_ shortcut: VoiceShortcut) throws {
+        guard voiceShortcut != shortcut else {
+            shortcutError = nil
+            return
+        }
+        do {
+            try onShortcutChangeRequested?(shortcut)
+            voiceShortcut = shortcut
+            defaults.set(shortcut.storageValue, forKey: Self.voiceShortcutKey)
+            shortcutError = nil
+        } catch {
+            shortcutError = error.localizedDescription
+            throw error
+        }
+    }
 
     @Published var isSignedIn = false
     @Published var history: [HistoryEntry] = []
@@ -23,7 +46,7 @@ final class AppState: ObservableObject {
     /// Off by default — opt in rather than silently changing existing
     /// (visual-only) behavior. Persisted so it survives relaunches.
     @Published var speakRepliesEnabled: Bool {
-        didSet { UserDefaults.standard.set(speakRepliesEnabled, forKey: Self.speakRepliesKey) }
+        didSet { defaults.set(speakRepliesEnabled, forKey: Self.speakRepliesKey) }
     }
 
     /// The Core Audio device UID the user explicitly picked in Settings, if
@@ -32,7 +55,7 @@ final class AppState: ObservableObject {
     /// by UID, not Core Audio's numeric device id, since that id isn't
     /// stable across reboots/reconnects.
     @Published var selectedMicrophoneUID: String? {
-        didSet { UserDefaults.standard.set(selectedMicrophoneUID, forKey: Self.selectedMicrophoneUIDKey) }
+        didSet { defaults.set(selectedMicrophoneUID, forKey: Self.selectedMicrophoneUIDKey) }
     }
 
     /// An explicit IANA timezone the user picked in Settings, if any — `nil`
@@ -41,7 +64,7 @@ final class AppState: ObservableObject {
     /// "Thursday" and decide what weekday a timestamp falls on in the
     /// user's *actual* timezone, not UTC or a guess.
     @Published var timeZoneOverride: String? {
-        didSet { UserDefaults.standard.set(timeZoneOverride, forKey: Self.timeZoneOverrideKey) }
+        didSet { defaults.set(timeZoneOverride, forKey: Self.timeZoneOverrideKey) }
     }
 
     /// What's actually sent to the server with every command.
@@ -59,9 +82,11 @@ final class AppState: ObservableObject {
         focusWindowEnd = Calendar.current.date(byAdding: .day, value: 1, to: focusWindowStart) ?? Date()
     }
 
-    init() {
-        speakRepliesEnabled = UserDefaults.standard.bool(forKey: Self.speakRepliesKey)
-        selectedMicrophoneUID = UserDefaults.standard.string(forKey: Self.selectedMicrophoneUIDKey)
-        timeZoneOverride = UserDefaults.standard.string(forKey: Self.timeZoneOverrideKey)
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        voiceShortcut = VoiceShortcut.restore(defaults.string(forKey: Self.voiceShortcutKey))
+        speakRepliesEnabled = defaults.bool(forKey: Self.speakRepliesKey)
+        selectedMicrophoneUID = defaults.string(forKey: Self.selectedMicrophoneUIDKey)
+        timeZoneOverride = defaults.string(forKey: Self.timeZoneOverrideKey)
     }
 }

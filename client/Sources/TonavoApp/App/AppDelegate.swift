@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: MainWindowController!
     private let onboarding = OnboardingProgress()
     private let permissions = PermissionsModel(services: .live)
+    private let firstConversation = FirstConversationModel()
+    private var onboardingAttemptID: UUID?
     private lazy var calendarConnection = CalendarConnectionModel(
         checkAccess: { [weak self] in
             guard let self else { throw CancellationError() }
@@ -39,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         mainWindow = MainWindowController(
             appState: appState, onboarding: onboarding, connection: calendarConnection, permissions: permissions,
+            firstConversation: firstConversation, overlay: overlay.model,
+            onEndOnboardingConversation: { [weak self] in self?.endOnboardingConversation() },
             onSignIn: { [weak self] in self?.signInWithGoogle() },
             accountActions: AccountSettingsActions(
                 signOut: { [weak self] in await self?.signOut() },
@@ -53,6 +57,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onClearHistory: { [weak self] in self?.clearHistory() }
         )
         setUpStatusItem()
+        do { try hotkey.configure(shortcut: appState.voiceShortcut) }
+        catch {
+            try? appState.setShortcut(.rightOption)
+            appState.shortcutError = "Your saved shortcut is unavailable. Right Option is ready; you can choose another in Settings."
+        }
+        overlay.model.shortcut = appState.voiceShortcut
+        hotkey.isRecordingShortcut = { [weak appState] in appState?.isRecordingShortcut == true }
+        hotkey.onExistingShortcutRecorded = { [weak appState] in
+            appState?.shortcutError = nil
+            appState?.isRecordingShortcut = false
+        }
+        appState.onShortcutChangeRequested = { [weak self] shortcut in
+            guard let self else { throw CancellationError() }
+            try self.hotkey.configure(shortcut: shortcut)
+            self.dismissOverlay()
+            self.overlay.model.shortcut = shortcut
+        }
         speechOutput.onLevels = { [weak self] levels in
             Task { @MainActor in self?.overlay.model.audioLevels = levels }
         }
@@ -263,11 +284,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mainWindow.show()
             return
         }
+        let firstAttempt = onboarding.presentedStep == .firstConversation ? firstConversation.beginAttempt() : nil
+        onboardingAttemptID = firstAttempt
         conversation.activate()
         let conversationID = conversation.id
         guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
             guard conversation.id == conversationID else { return }
-            overlay.model.state = .error("Sign in with Google from the menu bar first.")
+            let message = "Sign in with Google from the menu bar first."
+            overlay.model.state = .error(message)
+            if let firstAttempt { firstConversation.fail(message, attemptID: firstAttempt) }
+            hotkey.resetRecording()
             overlay.show()
             return
         }
@@ -304,6 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.onActions = { [weak self, weak client] message in
             Task { @MainActor in
                 guard let self, let client, client === self.session else { return }
+                if let firstAttempt, self.onboarding.presentedStep == .firstConversation {
+                    self.firstConversation.receive(message, attemptID: firstAttempt)
+                }
                 self.conversation.append(ConversationTurn(message: message), conversationID: conversationID)
                 await self.present(message)
             }
@@ -365,6 +394,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func fail(_ message: String, for client: VoiceSessionClient?) async {
         guard let client, client === session else { return }
         let generation = accountGeneration
+        if let onboardingAttemptID, onboarding.presentedStep == .firstConversation {
+            firstConversation.fail(message, attemptID: onboardingAttemptID)
+        }
+        client.onError = nil
+        client.cancel()
+        session = nil
+        hotkey.resetRecording()
         audio.stop()
         overlay.model.state = .error(message)
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
@@ -667,7 +703,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Cancels whatever is currently in flight — mic capture, the session
     /// request, a reply still playing — without deciding what happens to
     /// the overlay itself. Shared by dismissing and by cancel-and-restart.
+    private func endOnboardingConversation() {
+        dismissOverlay()
+        hotkey.resetRecording()
+        firstConversation.reset()
+    }
+
     private func cancelInFlightWork() {
+        onboardingAttemptID = nil
         audio.stop()
         session?.cancel()
         session = nil
