@@ -1,0 +1,508 @@
+import SwiftUI
+
+/// Real calendar-style previews — Google/Apple Calendar shape, not a flat
+/// list of rows — for however wide a window `DashboardView.calendarPreview`
+/// is currently showing: a single day's hourly timeline, a week of day
+/// columns sharing that timeline, a true month grid, or a year of mini
+/// month grids. `DashboardView` picks which of these to show based on how
+/// many days the current focus window spans.
+
+/// One day's worth of real events, for laying the calendar preview out by
+/// day instead of as a flat time-sorted list.
+struct CalendarPreviewDay: Identifiable {
+    let date: Date
+    let events: [CalendarEventDTO]
+    var id: Date { date }
+    var isToday: Bool { Calendar.current.isDateInToday(date) }
+}
+
+// MARK: - Shared hourly timeline math (Day + Week)
+
+/// The hour span both the day and week timelines draw gridlines for —
+/// widened to fit every timed event, but never narrower than a sensible
+/// working-day default so a quiet day isn't just two cramped rows.
+private func timelineHourRange(for events: [CalendarEventDTO]) -> ClosedRange<Int> {
+    let calendar = Calendar.current
+    let hours = events.filter { !$0.start.isAllDay }.compactMap { event -> Int? in
+        guard let date = event.start.resolvedDate else { return nil }
+        return calendar.component(.hour, from: date)
+    }
+    let earliest = min(hours.min() ?? 8, 8)
+    let latest = min(max((hours.max() ?? 17) + 1, 18), 23)
+    return earliest...latest
+}
+
+/// How far below the timeline's top an event's block starts, in points.
+private func timelineOffset(for event: CalendarEventDTO, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
+    guard let start = event.start.resolvedDate else { return 0 }
+    let calendar = Calendar.current
+    let hour = Double(calendar.component(.hour, from: start))
+    let minute = Double(calendar.component(.minute, from: start))
+    let hoursFromTop = (hour + minute / 60) - Double(hourRange.lowerBound)
+    return max(0, CGFloat(hoursFromTop) * hourHeight)
+}
+
+/// How tall an event's block is, in points — a floor so even a 15-minute
+/// event stays legible rather than collapsing to a sliver.
+private func timelineHeight(for event: CalendarEventDTO, hourHeight: CGFloat) -> CGFloat {
+    guard let start = event.start.resolvedDate, let end = event.end.resolvedDate, end > start else {
+        return hourHeight * 0.5
+    }
+    let hours = end.timeIntervalSince(start) / 3600
+    return max(CGFloat(hours) * hourHeight, 18)
+}
+
+/// The hour-row background shared by Day and Week — a label and a
+/// divider per hour, like the gridlines behind Calendar's own timeline.
+private struct TimelineGridlines: View {
+    let hourRange: ClosedRange<Int>
+    let hourHeight: CGFloat
+    static let labelWidth: CGFloat = 40
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(hourRange), id: \.self) { hour in
+                HStack(alignment: .top, spacing: 6) {
+                    Text(hourLabel(hour))
+                        .font(.system(size: 9, design: .rounded))
+                        .foregroundStyle(Theme.ink.opacity(0.35))
+                        .frame(width: Self.labelWidth, alignment: .trailing)
+                    Rectangle()
+                        .fill(Theme.ink.opacity(0.08))
+                        .frame(height: 1)
+                }
+                .frame(height: hourHeight, alignment: .top)
+            }
+        }
+    }
+
+    private func hourLabel(_ hour: Int) -> String {
+        let calendar = Calendar.current
+        let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+        return date.formatted(.dateTime.hour())
+    }
+}
+
+/// One event's block on a timeline — title and time, positioned by the
+/// caller via `timelineOffset`/`timelineHeight`.
+private struct TimelineEventBlock: View {
+    let event: CalendarEventDTO
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(event.summary ?? "Untitled")
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            Text(event.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
+                .font(.system(size: 8, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(0.55))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.gold.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(Theme.gold.opacity(0.4), lineWidth: 1)
+        )
+    }
+}
+
+/// A compact all-day chip, shown above the timeline rather than positioned
+/// on it — it has no single hour to sit at.
+private struct AllDayChip: View {
+    let event: CalendarEventDTO
+
+    var body: some View {
+        Text(event.summary ?? "Untitled")
+            .font(.system(size: 10, weight: .medium, design: .rounded))
+            .foregroundStyle(Theme.ink)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Theme.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+    }
+}
+
+// MARK: - Day
+
+/// A single day, Calendar.app style: an hourly timeline with events
+/// positioned and sized by their real start time and duration, not just
+/// listed in order. Concurrent events stack in the same column and may
+/// overlap slightly — a simplification worth making for a glanceable
+/// preview, not a full scheduling UI.
+struct CalendarDayTimeline: View {
+    let events: [CalendarEventDTO]
+    private let hourHeight: CGFloat = 46
+
+    private var allDayEvents: [CalendarEventDTO] { events.filter(\.start.isAllDay) }
+    private var timedEvents: [CalendarEventDTO] { events.filter { !$0.start.isAllDay } }
+    private var hourRange: ClosedRange<Int> { timelineHourRange(for: events) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !allDayEvents.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(allDayEvents) { event in
+                        AllDayChip(event: event)
+                    }
+                }
+            }
+
+            ZStack(alignment: .topLeading) {
+                TimelineGridlines(hourRange: hourRange, hourHeight: hourHeight)
+                ForEach(timedEvents) { event in
+                    TimelineEventBlock(event: event)
+                        .padding(.leading, TimelineGridlines.labelWidth + 6)
+                        .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
+                        .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
+                }
+            }
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// MARK: - Week
+
+/// A handful of days up to roughly two weeks, Calendar.app week-view
+/// style: day columns sharing one hourly timeline, so events line up
+/// vertically by time of day across days the way a real week view does.
+struct CalendarWeekTimeline: View {
+    let days: [CalendarPreviewDay]
+    private let hourHeight: CGFloat = 40
+
+    private var allEvents: [CalendarEventDTO] { days.flatMap(\.events) }
+    private var hourRange: ClosedRange<Int> { timelineHourRange(for: allEvents) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 2) {
+                Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
+                ForEach(days) { day in
+                    VStack(spacing: 1) {
+                        Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.ink.opacity(0.5))
+                        Text(day.date.formatted(.dateTime.day()))
+                            .font(Theme.TypeScale.body.weight(.semibold))
+                            .foregroundStyle(day.isToday ? Theme.gold : Theme.ink)
+                    }
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        day.isToday ? Theme.gold.opacity(0.12) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+                }
+            }
+
+            ZStack(alignment: .topLeading) {
+                TimelineGridlines(hourRange: hourRange, hourHeight: hourHeight)
+                HStack(alignment: .top, spacing: 2) {
+                    Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
+                    ForEach(days) { day in
+                        ZStack(alignment: .topLeading) {
+                            ForEach(day.events.filter { !$0.start.isAllDay }) { event in
+                                TimelineEventBlock(event: event)
+                                    .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
+                                    .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .top)
+                    }
+                }
+            }
+
+            if days.contains(where: { day in day.events.contains { $0.start.isAllDay } }) {
+                HStack(alignment: .top, spacing: 2) {
+                    Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
+                    ForEach(days) { day in
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(day.events.filter(\.start.isAllDay)) { event in
+                                AllDayChip(event: event)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// MARK: - Month
+
+/// A true month grid, weeks as rows and days as columns — Calendar.app's
+/// month view, leading/trailing days from the adjacent months filled in
+/// (dimmed) so every week is a full row, today highlighted.
+struct CalendarMonthGrid: View {
+    let monthStart: Date
+    let events: [CalendarEventDTO]
+    private static let maxVisiblePerCell = 2
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 2) {
+                ForEach(weekdaySymbols, id: \.self) { symbol in
+                    Text(symbol)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(weeks, id: \.self) { week in
+                HStack(alignment: .top, spacing: 2) {
+                    ForEach(week, id: \.self) { day in
+                        MonthCell(
+                            date: day,
+                            events: events(on: day),
+                            isCurrentMonth: isInTargetMonth(day),
+                            maxVisible: Self.maxVisiblePerCell
+                        )
+                    }
+                }
+            }
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Full weeks covering the month — padded with adjacent-month days on
+    /// either end so the grid is always a rectangle of complete rows.
+    private var weeks: [[Date]] {
+        let calendar = Calendar.current
+        guard let monthRange = calendar.range(of: .day, in: .month, for: monthStart) else { return [] }
+        let firstOfMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: monthStart)) ?? monthStart
+        let firstWeekday = calendar.component(.weekday, from: firstOfMonth)
+        let leadingPadding = ((firstWeekday - calendar.firstWeekday) % 7 + 7) % 7
+        let gridStart = calendar.date(byAdding: .day, value: -leadingPadding, to: firstOfMonth) ?? firstOfMonth
+
+        let totalCells = leadingPadding + monthRange.count
+        let trailingPadding = (7 - totalCells % 7) % 7
+        let totalGridDays = totalCells + trailingPadding
+
+        let allDays = (0..<totalGridDays).compactMap {
+            calendar.date(byAdding: .day, value: $0, to: gridStart)
+        }
+        return stride(from: 0, to: allDays.count, by: 7).map {
+            Array(allDays[$0..<min($0 + 7, allDays.count)])
+        }
+    }
+
+    private func events(on day: Date) -> [CalendarEventDTO] {
+        let calendar = Calendar.current
+        return events.filter { event in
+            guard let date = event.start.resolvedDate else { return false }
+            return calendar.isDate(date, inSameDayAs: day)
+        }
+    }
+
+    private func isInTargetMonth(_ day: Date) -> Bool {
+        let calendar = Calendar.current
+        return calendar.component(.month, from: day) == calendar.component(.month, from: monthStart)
+            && calendar.component(.year, from: day) == calendar.component(.year, from: monthStart)
+    }
+
+    /// Weekday initials starting from the calendar's own first weekday,
+    /// not hardcoded to Sunday.
+    private var weekdaySymbols: [String] {
+        let calendar = Calendar.current
+        let symbols = calendar.veryShortWeekdaySymbols
+        let shift = calendar.firstWeekday - 1
+        return Array(symbols[shift...] + symbols[..<shift])
+    }
+}
+
+private struct MonthCell: View {
+    let date: Date
+    let events: [CalendarEventDTO]
+    let isCurrentMonth: Bool
+    let maxVisible: Int
+
+    private var isToday: Bool { Calendar.current.isDateInToday(date) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(date.formatted(.dateTime.day()))
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(isToday ? Theme.ivory : Theme.ink.opacity(isCurrentMonth ? 0.8 : 0.25))
+                .frame(width: 16, height: 16)
+                .background(isToday ? Theme.gold : Color.clear, in: Circle())
+
+            ForEach(events.prefix(maxVisible)) { event in
+                Text(event.summary ?? "Untitled")
+                    .font(.system(size: 8, design: .rounded))
+                    .foregroundStyle(Theme.ink.opacity(isCurrentMonth ? 0.75 : 0.3))
+                    .lineLimit(1)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        Theme.gold.opacity(isCurrentMonth ? 0.14 : 0.06),
+                        in: RoundedRectangle(cornerRadius: 3)
+                    )
+            }
+            if events.count > maxVisible {
+                Text("+\(events.count - maxVisible)")
+                    .font(.system(size: 8, design: .rounded))
+                    .foregroundStyle(Theme.ink.opacity(0.35))
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
+    }
+}
+
+// MARK: - Year
+
+/// A grid of mini month calendars, Calendar.app's Year view style — too
+/// small for event titles, so days with something on them just get a
+/// small dot, today highlighted solid.
+struct CalendarYearGrid: View {
+    let yearStart: Date
+    let events: [CalendarEventDTO]
+    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(months, id: \.self) { month in
+                MiniMonth(monthStart: month, events: events)
+            }
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var months: [Date] {
+        let calendar = Calendar.current
+        let year = calendar.component(.year, from: yearStart)
+        return (1...12).compactMap { calendar.date(from: DateComponents(year: year, month: $0, day: 1)) }
+    }
+}
+
+private struct MiniMonth: View {
+    let monthStart: Date
+    let events: [CalendarEventDTO]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(monthStart.formatted(.dateTime.month(.wide)))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(0.7))
+
+            LazyVGrid(columns: columns, spacing: 3) {
+                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                    if let day {
+                        DayDot(date: day, hasEvent: hasEvent(on: day))
+                    } else {
+                        Color.clear.frame(height: 14)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.ink.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// One grid cell per day of the month, padded with `nil`s so day 1
+    /// lands under the right weekday column.
+    private var cells: [Date?] {
+        let calendar = Calendar.current
+        guard let range = calendar.range(of: .day, in: .month, for: monthStart) else { return [] }
+        let firstWeekday = calendar.component(.weekday, from: monthStart)
+        let leading = ((firstWeekday - calendar.firstWeekday) % 7 + 7) % 7
+        let days: [Date?] = range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: monthStart) }
+        return Array(repeating: nil, count: leading) + days
+    }
+
+    private func hasEvent(on day: Date) -> Bool {
+        let calendar = Calendar.current
+        return events.contains { event in
+            guard let date = event.start.resolvedDate else { return false }
+            return calendar.isDate(date, inSameDayAs: day)
+        }
+    }
+}
+
+private struct DayDot: View {
+    let date: Date
+    let hasEvent: Bool
+    private var isToday: Bool { Calendar.current.isDateInToday(date) }
+
+    var body: some View {
+        Text(date.formatted(.dateTime.day()))
+            .font(.system(size: 7, design: .rounded))
+            .foregroundStyle(isToday ? Theme.ivory : Theme.ink.opacity(0.55))
+            .frame(width: 14, height: 14)
+            .background(isToday ? Theme.gold : Color.clear, in: Circle())
+            .overlay(alignment: .bottom) {
+                if hasEvent && !isToday {
+                    Circle()
+                        .fill(Theme.gold.opacity(0.7))
+                        .frame(width: 2.5, height: 2.5)
+                        .offset(y: 1)
+                }
+            }
+    }
+}
+
+#Preview("Day timeline") {
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: Date())
+    func time(_ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(bySettingHour: hour, minute: minute, second: 0, of: today) ?? today
+    }
+    let events = [
+        CalendarEventDTO(
+            id: "1", summary: "Run",
+            start: .init(dateTime: ISO8601DateFormatter().string(from: time(6)), date: nil),
+            end: .init(dateTime: ISO8601DateFormatter().string(from: time(7)), date: nil)),
+        CalendarEventDTO(
+            id: "2", summary: "Design review",
+            start: .init(dateTime: ISO8601DateFormatter().string(from: time(13, 30)), date: nil),
+            end: .init(dateTime: ISO8601DateFormatter().string(from: time(14, 30)), date: nil)),
+    ]
+    return CalendarDayTimeline(events: events)
+        .padding(40)
+        .background(Theme.surface)
+}
+
+#Preview("Month grid") {
+    let calendar = Calendar.current
+    let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? Date()
+    func time(_ day: Int, _ hour: Int) -> Date {
+        calendar.date(
+            bySettingHour: hour, minute: 0, second: 0,
+            of: calendar.date(byAdding: .day, value: day - 1, to: monthStart) ?? monthStart
+        ) ?? monthStart
+    }
+    let events = [
+        CalendarEventDTO(
+            id: "1", summary: "Run",
+            start: .init(dateTime: ISO8601DateFormatter().string(from: time(3, 6)), date: nil),
+            end: .init(dateTime: ISO8601DateFormatter().string(from: time(3, 7)), date: nil)),
+        CalendarEventDTO(
+            id: "2", summary: "Team sync",
+            start: .init(dateTime: ISO8601DateFormatter().string(from: time(12, 10)), date: nil),
+            end: .init(dateTime: ISO8601DateFormatter().string(from: time(12, 11)), date: nil)),
+    ]
+    return CalendarMonthGrid(monthStart: monthStart, events: events)
+        .padding(40)
+        .background(Theme.surface)
+}
+
+#Preview("Year grid") {
+    let calendar = Calendar.current
+    let yearStart = calendar.date(from: calendar.dateComponents([.year], from: Date())) ?? Date()
+    return CalendarYearGrid(yearStart: yearStart, events: [])
+        .padding(40)
+        .background(Theme.surface)
+}
