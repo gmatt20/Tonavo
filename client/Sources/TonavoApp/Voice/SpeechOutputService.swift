@@ -17,9 +17,18 @@ final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var meteringTask: Task<Void, Never>?
 
+    /// Fetches audio for `text` from POST /speak, then plays it. Used for
+    /// speech the server didn't already synthesize for this exchange — e.g.
+    /// a client-side error, or a confirmation result from /actions/confirm.
     func speak(_ text: String, accessToken: String) async {
         guard !text.isEmpty else { return }
         guard let audio = try? await fetchAudio(for: text, accessToken: accessToken) else { return }
+        play(audio)
+    }
+
+    /// Plays audio the server already synthesized and sent alongside the
+    /// reply — the common case, skipping the separate fetch entirely.
+    func play(_ audio: Data) {
         guard let newPlayer = try? AVAudioPlayer(data: audio) else { return }
 
         meteringTask?.cancel()

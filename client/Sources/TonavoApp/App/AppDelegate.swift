@@ -136,11 +136,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.onActions = { [weak self] message in
             Task { @MainActor in self?.present(message) }
         }
+        client.onSpeech = { [weak self] audio in
+            Task { @MainActor in self?.speechOutput.play(audio) }
+        }
         client.onError = { [weak self, weak client] message in
             Task { @MainActor in self?.fail(message, for: client) }
         }
         session = client
-        client.start(accessToken: accessToken)
+        client.start(accessToken: accessToken, speakRepliesEnabled: appState.speakRepliesEnabled)
     }
 
     private func startMic(for client: VoiceSessionClient?) {
@@ -190,7 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
             at: 0
         )
-        speakIfEnabled(summary)
+        // No speakIfEnabled call here: when speech was requested, the server
+        // already synthesized it concurrently with applying the actions and
+        // it arrives via onSpeech — asking again here would just repeat it.
     }
 
     /// Applies every action the server held back for confirmation, now that

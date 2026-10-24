@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import logging
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -13,6 +14,7 @@ from app.routes.auth import router as auth_router
 from app.routes.speak import router as speak_router
 from app.schemas.actions import ActionType
 from app.stt.deepgram import DeepgramTranscriber
+from app.tts.deepgram import DeepgramSpeaker
 from app.validator import ActionValidator, ValidatedAction, ValidationStatus
 
 logger = logging.getLogger("tonavo")
@@ -24,6 +26,7 @@ app.include_router(speak_router)
 
 _intent_parser = ClaudeIntentParser()
 _validator = ActionValidator()
+_speaker = DeepgramSpeaker()
 
 # Action types that actually write to the calendar. find_free_time and
 # query_schedule only ever read it, so a validator "ok" for those means
@@ -79,18 +82,31 @@ def _final_reply(model_reply: str, results: list[dict]) -> str:
     return model_reply
 
 
+async def _synthesize_safely(text: str) -> bytes:
+    """TTS is a nice-to-have on top of the text reply, never load-bearing —
+    a Deepgram failure here must not take down a session that otherwise
+    completed successfully.
+    """
+    try:
+        return await _speaker.synthesize(text)
+    except Exception:
+        logger.exception("TTS synthesis failed for %r", text)
+        return b""
+
+
 @app.websocket("/ws/voice")
 async def voice_session(ws: WebSocket) -> None:
     """One push-to-talk session: the client authenticates, the server fetches
     the user's real calendar for context, then streams audio in and
     transcript/action events back out.
 
-    First client message must be {"access_token": "<supabase session token>"}.
-    Every message after that is a raw audio chunk until the client sends the
-    sentinel text message "__end__".
+    First client message must be {"access_token": "<supabase session token>",
+    "speak_replies": bool}. Every message after that is a raw audio chunk
+    until the client sends the sentinel text message "__end__".
     """
     await ws.accept()
     handshake = await ws.receive_json()
+    speak_replies = bool(handshake.get("speak_replies", False))
 
     try:
         user = await _authenticate(handshake.get("access_token", ""))
@@ -134,8 +150,16 @@ async def voice_session(ws: WebSocket) -> None:
         await ws.close()
         return
 
+    speculative_audio: asyncio.Task[bytes] | None = None
     try:
         intent_result = await _intent_parser.parse(transcript, calendar_context)
+        # Start speaking the model's optimistic reply now, concurrently with
+        # actually applying the actions (real Google Calendar API calls) —
+        # by the time that finishes, the audio is often already synthesized
+        # instead of only starting after the client makes a whole separate
+        # round trip once it already has the text.
+        if speak_replies and intent_result.reply:
+            speculative_audio = asyncio.create_task(_synthesize_safely(intent_result.reply))
         validated = _validator.validate_all(intent_result.actions, existing_event_ids)
         results = await _apply_validated(calendar, validated)
         reply = _final_reply(intent_result.reply, results)
@@ -143,12 +167,25 @@ async def voice_session(ws: WebSocket) -> None:
         # Anything unexpected here (a malformed model response, a transient
         # API error) must become a clean message, not a dropped connection —
         # the alternative is a session that silently does nothing.
+        if speculative_audio is not None:
+            speculative_audio.cancel()
         logger.exception("Voice session failed while resolving %r", transcript)
         await ws.send_json({"type": "error", "message": "Something went wrong understanding that. Try again?"})
         await ws.close()
         return
 
+    audio = b""
+    if speak_replies and reply:
+        if speculative_audio is not None and reply == intent_result.reply:
+            audio = await speculative_audio
+        else:
+            if speculative_audio is not None:
+                speculative_audio.cancel()
+            audio = await _synthesize_safely(reply)
+
     await ws.send_json(
         {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
     )
+    if audio:
+        await ws.send_json({"type": "speech", "audio_base64": base64.b64encode(audio).decode("ascii")})
     await ws.close()

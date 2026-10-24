@@ -10,12 +10,17 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     var onConnected: (() -> Void)?
     var onTranscript: ((String, Bool) -> Void)?
     var onActions: ((ActionsMessage) -> Void)?
+    var onSpeech: ((Data) -> Void)?
     var onError: ((String) -> Void)?
 
     private var task: URLSessionWebSocketTask?
     private var urlSession: URLSession!
     private let serverURL: URL
     private var pendingAccessToken: String?
+    /// Whether the server will follow "actions" with a "speech" message —
+    /// set from the same handshake flag, so the receive loop knows "actions"
+    /// isn't the last message to expect in that case.
+    private var expectsSpeech = false
     private var isConnected = false
 
     init(serverURL: URL = ServerConfig.voiceWebSocketURL) {
@@ -24,8 +29,9 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
 
-    func start(accessToken: String) {
+    func start(accessToken: String, speakRepliesEnabled: Bool) {
         pendingAccessToken = accessToken
+        expectsSpeech = speakRepliesEnabled
         let task = urlSession.webSocketTask(with: serverURL)
         self.task = task
         task.resume()
@@ -60,7 +66,7 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     ) {
         isConnected = true
         guard let accessToken = pendingAccessToken else { return }
-        sendJSON(["access_token": accessToken])
+        sendJSON(["access_token": accessToken, "speak_replies": expectsSpeech])
         receiveLoop()
         onConnected?()
     }
@@ -85,9 +91,10 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
             case .failure(let error):
                 self.onError?(error.localizedDescription)
             case .success(let message):
-                // The server closes the socket right after an "actions" or
-                // "error" message — looping again past that would just race
-                // the close and report a bogus transport error over a
+                // The server closes the socket right after the session's
+                // last message ("error", "speech" when expected, or
+                // "actions" otherwise) — looping again past that would just
+                // race the close and report a bogus transport error over a
                 // perfectly successful (or already-reported) completion.
                 if !self.handle(message) {
                     self.receiveLoop()
@@ -113,6 +120,15 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         case "actions":
             if let msg = try? decoder.decode(ActionsMessage.self, from: data) {
                 onActions?(msg)
+            }
+            // When speech was requested, a "speech" message follows this
+            // one before the server closes — only that one actually ends
+            // the session in that case.
+            return !expectsSpeech
+        case "speech":
+            if let msg = try? decoder.decode(SpeechMessage.self, from: data),
+               let audio = Data(base64Encoded: msg.audioBase64) {
+                onSpeech?(audio)
             }
             return true
         case "error":

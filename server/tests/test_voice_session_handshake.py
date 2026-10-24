@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.main import _apply_validated, _authenticate, _final_reply, app
+from app.main import _apply_validated, _authenticate, _final_reply, _synthesize_safely, app
 from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
@@ -90,6 +90,18 @@ def test_final_reply_dedupes_repeated_failure_reasons():
         {"status": "failed", "reason": "Not found."},
     ]
     assert _final_reply("Done!", results) == "Not found."
+
+
+async def test_synthesize_safely_returns_empty_bytes_on_failure():
+    with patch("app.main._speaker.synthesize", new_callable=AsyncMock) as mock_synthesize:
+        mock_synthesize.side_effect = RuntimeError("Deepgram is down")
+        assert await _synthesize_safely("Done.") == b""
+
+
+async def test_synthesize_safely_returns_the_audio_on_success():
+    with patch("app.main._speaker.synthesize", new_callable=AsyncMock) as mock_synthesize:
+        mock_synthesize.return_value = b"mp3-bytes"
+        assert await _synthesize_safely("Done.") == b"mp3-bytes"
 
 
 @patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
