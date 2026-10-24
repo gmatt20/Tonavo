@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: false
             }
         }
+        hotkey.isWorking = { [weak self] in self?.overlay.model.state == .working }
         hotkey.onDismiss = { [weak self] in self?.dismissOverlay() }
         hotkey.start()
         Task { await refreshSignInStatus() }

@@ -1,14 +1,17 @@
 import AppKit
 
-/// Global push-to-talk gesture on Right Option, three moves:
+/// Global push-to-talk gesture on Right Option:
 /// - idle: double-press to start listening.
 /// - listening: a single press stops and sends what was said.
+/// - working (server processing the just-sent command): a single press
+///   cancels outright — nothing else meaningful happens on a press here, so
+///   this needs no disambiguation. Pressing again shortly after sending is
+///   exactly "I want to close this," answered with no extra delay.
 /// - showing a finished result: a single press resumes talking ("speak
 ///   again," reusing the same overlay); a double press exits/dismisses it.
-///
-/// The last case needs real disambiguation — a lone press can't fire
-/// immediately, since a second one arriving just after it should upgrade it
-/// to "exit" instead. See `handlePressWhileShowingResult`.
+///   This one needs real disambiguation — a lone press can't fire
+///   immediately, since a second one arriving just after it should upgrade
+///   it to "exit" instead. See `handlePressWhileShowingResult`.
 ///
 /// Requires Input Monitoring permission (System Settings -> Privacy &
 /// Security -> Input Monitoring) since this is a global key monitor.
@@ -28,6 +31,9 @@ final class HotkeyManager {
     /// of starting a fresh double-press count? Owned by whoever tracks
     /// overlay state, since this manager only knows about key events.
     var isShowingResult: (() -> Bool)?
+    /// Asked on every lone press while idle: is the server still processing
+    /// a just-sent command? A press here cancels immediately.
+    var isWorking: (() -> Bool)?
 
     private let pushToTalkKeyCode: UInt16 = 0x3D // Right Option
     private let doublePressWindow: TimeInterval = 0.4
@@ -75,6 +81,11 @@ final class HotkeyManager {
 
         if isShowingResult?() == true {
             handlePressWhileShowingResult()
+            return
+        }
+
+        if isWorking?() == true {
+            onDismiss?()
             return
         }
 
