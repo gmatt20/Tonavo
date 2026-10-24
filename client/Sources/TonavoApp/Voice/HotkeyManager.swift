@@ -89,6 +89,15 @@ final class HotkeyManager {
         pendingContinue = nil
     }
 
+    /// Capture can end independently of a key press, for example when an
+    /// external microphone disconnects. The next press should allow a retry.
+    func resetRecording() {
+        isRecording = false
+        lastPressAt = nil
+        pendingContinue?.cancel()
+        pendingContinue = nil
+    }
+
     private func handle(_ event: NSEvent) {
         guard event.keyCode == pushToTalkKeyCode else { return }
         // flagsChanged fires on both key-down and key-up for a modifier;

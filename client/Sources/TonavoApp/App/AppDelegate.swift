@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startMic(for client: VoiceSessionClient?) {
         guard let client, client === session else { return } // recording already stopped
         overlay.model.state = .listening
-        // AudioCapture's tap fires on the real-time audio thread; hop to
+        // AudioCapture delivers samples on its serial delegate queue; hop to
         // MainActor before touching VoiceSessionClient, which only holds up
         // its thread-safety contract if nothing reaches it from elsewhere.
         audio.onChunk = { [weak client] data in
@@ -198,7 +198,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.onLevels = { [weak self] levels in
             Task { @MainActor in self?.overlay.model.audioLevels = levels }
         }
-        try? audio.start(preferredDeviceUID: appState.selectedMicrophoneUID)
+        audio.onError = { [weak self, weak client] message in
+            Task { @MainActor in await self?.microphoneFailed(message, for: client) }
+        }
+        do {
+            try audio.start(preferredDeviceUID: appState.selectedMicrophoneUID)
+        } catch {
+            Task { @MainActor [weak self, weak client] in
+                await self?.microphoneFailed(error.localizedDescription, for: client)
+            }
+        }
+    }
+
+    private func microphoneFailed(_ message: String, for client: VoiceSessionClient?) async {
+        guard let client, client === session else { return }
+        // A lost microphone must not submit a partial command or leave the
+        // hotkey thinking it is still recording. Preserve the useful mic error
+        // instead of replacing it with the socket's cancellation error.
+        client.onError = nil
+        client.cancel()
+        hotkey.resetRecording()
+        await fail(message, for: client)
+        if client === session { session = nil }
     }
 
     private func fail(_ message: String, for client: VoiceSessionClient?) async {

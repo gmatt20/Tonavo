@@ -6,7 +6,7 @@ import Foundation
 struct AudioInputDevice: Identifiable, Equatable {
     /// Core Audio's numeric id — not stable across reboots/reconnects, so
     /// never persist this; persist `uid` instead and resolve it back to an
-    /// id at capture time via `AudioDeviceLister.deviceID(forUID:)`.
+    /// id at capture time at the start of each capture session.
     let id: AudioDeviceID
     let uid: String
     let name: String
@@ -30,62 +30,15 @@ enum AudioDeviceLister {
             .sorted { $0.isBuiltIn && !$1.isBuiltIn }
     }
 
-    /// Resolves a persisted device UID back to a live device id — `nil` if
-    /// that device isn't currently connected (unplugged, AirPods out of
-    /// range), so the caller can fall back to the built-in default.
-    static func deviceID(forUID uid: String) -> AudioDeviceID? {
-        allDeviceIDs().first { self.uid(for: $0) == uid }
-    }
-
-    static func builtInInputDeviceID() -> AudioDeviceID? {
-        allDeviceIDs().first { isBuiltIn($0) && hasInputStreams($0) }
-    }
-
-    /// The device `AudioCapture` should actually use: the preferred UID if
-    /// it's still connected, else the built-in mic, else `nil` (no opinion
-    /// — fall back to whatever the system default already is).
-    static func resolvedInputDeviceID(preferredUID: String?) -> AudioDeviceID? {
-        preferredUID.flatMap(deviceID(forUID:)) ?? builtInInputDeviceID()
-    }
-
-    /// The system's current default input device — what `AVAudioEngine`'s
-    /// input node actually follows on macOS, regardless of what's set
-    /// directly on its own audio unit. See `setSystemDefaultInputDevice`.
-    static func systemDefaultInputDevice() -> AudioDeviceID? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var deviceID: AudioDeviceID = 0
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID) == noErr else {
-            return nil
+    /// Prefer the saved microphone while connected, otherwise the built-in.
+    static func resolvedInputDevice(preferredUID: String?) -> AudioInputDevice? {
+        let devices = inputDevices()
+        if let preferredUID, let preferred = devices.first(where: { $0.uid == preferredUID }) {
+            return preferred
         }
-        return deviceID
-    }
-
-    /// Changes the system's default input device — a global, user-visible
-    /// change (same effect as picking it in System Settings > Sound), not
-    /// scoped to this one app. `AudioCapture` only does this for the brief
-    /// window a capture session is open, and always restores whatever was
-    /// set before — the reliable way to pin `AVAudioEngine`'s input on
-    /// macOS, where `kAudioOutputUnitProperty_CurrentDevice` set directly
-    /// on the engine's own audio unit doesn't consistently override what
-    /// device it actually follows.
-    @discardableResult
-    static func setSystemDefaultInputDevice(_ deviceID: AudioDeviceID) -> Bool {
-        var mutableDeviceID = deviceID
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let status = AudioObjectSetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
-            UInt32(MemoryLayout<AudioDeviceID>.size), &mutableDeviceID
-        )
-        return status == noErr
+        // Do not silently open a Bluetooth mic on Macs without a built-in
+        // microphone. The user can explicitly choose an external mic instead.
+        return devices.first(where: \.isBuiltIn)
     }
 
     private static func allDeviceIDs() -> [AudioDeviceID] {

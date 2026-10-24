@@ -22,6 +22,7 @@ let package = Package(
             ],
             path: "Sources/TonavoApp",
             resources: [.process("Resources")]
-        )
+        ),
+        .testTarget(name: "TonavoAppTests", dependencies: ["TonavoApp"])
     ]
 )
