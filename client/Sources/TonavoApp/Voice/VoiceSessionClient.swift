@@ -6,6 +6,16 @@ import Foundation
 /// mic. Once open it sends the Supabase access-token handshake (the server
 /// resolves the real calendar context itself), streams mic audio, and
 /// surfaces transcript and action events back to the overlay.
+///
+/// `@unchecked Sendable` only holds up because the URLSession below is
+/// built with `delegateQueue: .main`: every delegate callback and every
+/// `receive`/`send` completion handler is then guaranteed to land on the
+/// main thread, same as `start`/`cancel`/`end`/`sendAudioChunk` are always
+/// called from. Without that, this type's mutable state (`task`,
+/// `isConnected`, `pendingAccessToken`) is touched from two threads with no
+/// synchronization — a real crash this session once hit, surfaced by
+/// cancelling one session right as a new one spins up, fast enough (on
+/// localhost) to overlap with the old one's in-flight teardown callback.
 final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     var onConnected: (() -> Void)?
     var onTranscript: ((String, Bool) -> Void)?
@@ -26,7 +36,7 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     init(serverURL: URL = ServerConfig.voiceWebSocketURL) {
         self.serverURL = serverURL
         super.init()
-        urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
     }
 
     func start(accessToken: String, speakRepliesEnabled: Bool) {

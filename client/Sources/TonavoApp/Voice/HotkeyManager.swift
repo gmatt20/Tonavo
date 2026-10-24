@@ -4,9 +4,9 @@ import AppKit
 /// - idle: double-press to start listening.
 /// - listening: a single press stops and sends what was said.
 /// - working (server processing the just-sent command): a single press
-///   cancels outright — nothing else meaningful happens on a press here, so
-///   this needs no disambiguation. Pressing again shortly after sending is
-///   exactly "I want to close this," answered with no extra delay.
+///   cancels that request and immediately starts listening again — "never
+///   mind, let me try that again," not "close this." Nothing else
+///   meaningful happens on a press here, so this needs no disambiguation.
 /// - showing a finished result: a single press resumes talking ("speak
 ///   again," reusing the same overlay); a double press exits/dismisses it.
 ///   This one needs real disambiguation — a lone press can't fire
@@ -26,13 +26,17 @@ final class HotkeyManager {
     var onRecordingStart: (() -> Void)?
     var onRecordingStop: (() -> Void)?
     var onDismiss: (() -> Void)?
+    /// Fired by a press while the server is still processing the last
+    /// command — cancel it and start fresh, distinct from `onDismiss`
+    /// (which closes the overlay rather than reopening the mic).
+    var onCancelAndRestart: (() -> Void)?
     /// Asked on every lone press while idle: is the overlay currently
     /// showing a finished result/error that a press should act on instead
     /// of starting a fresh double-press count? Owned by whoever tracks
     /// overlay state, since this manager only knows about key events.
     var isShowingResult: (() -> Bool)?
     /// Asked on every lone press while idle: is the server still processing
-    /// a just-sent command? A press here cancels immediately.
+    /// a just-sent command? A press here cancels it and restarts.
     var isWorking: (() -> Bool)?
 
     private let pushToTalkKeyCode: UInt16 = 0x3D // Right Option
@@ -85,7 +89,15 @@ final class HotkeyManager {
         }
 
         if isWorking?() == true {
-            onDismiss?()
+            // Mirrors the idle double-press branch below: onCancelAndRestart
+            // starts a fresh recording under the hood, so isRecording must
+            // flip true here too. Otherwise the next press doesn't register
+            // as "stop this recording" — it falls through to idle logic and
+            // can fire a second onRecordingStart without ever stopping the
+            // first, which crashes AVAudioEngine (two taps on one input).
+            isRecording = true
+            lastPressAt = nil
+            onCancelAndRestart?()
             return
         }
 

@@ -44,6 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotkey.isWorking = { [weak self] in self?.overlay.model.state == .working }
         hotkey.onDismiss = { [weak self] in self?.dismissOverlay() }
+        hotkey.onCancelAndRestart = { [weak self] in
+            Task { @MainActor in self?.cancelAndListenAgain() }
+        }
         hotkey.start()
         Task { await refreshSignInStatus() }
     }
@@ -150,7 +153,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startMic(for client: VoiceSessionClient?) {
         guard let client, client === session else { return } // recording already stopped
         overlay.model.state = .listening
-        audio.onChunk = { [weak client] data in client?.sendAudioChunk(data) }
+        // AudioCapture's tap fires on the real-time audio thread; hop to
+        // MainActor before touching VoiceSessionClient, which only holds up
+        // its thread-safety contract if nothing reaches it from elsewhere.
+        audio.onChunk = { [weak client] data in
+            Task { @MainActor in client?.sendAudioChunk(data) }
+        }
         audio.onLevels = { [weak self] levels in
             Task { @MainActor in self?.overlay.model.audioLevels = levels }
         }
@@ -240,20 +248,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Clears the overlay and cancels whatever it was showing — an
-    /// in-flight session, mic capture, or a reply still playing — so
-    /// dismissing never leaves any of those running invisibly in the
-    /// background.
-    private func dismissOverlay() {
+    /// Cancels whatever is currently in flight — mic capture, the session
+    /// request, a reply still playing — without deciding what happens to
+    /// the overlay itself. Shared by dismissing and by cancel-and-restart.
+    private func cancelInFlightWork() {
         audio.stop()
         session?.cancel()
         session = nil
         speechOutput.stop()
-        overlay.hide()
-        overlay.model.state = .idle
-        overlay.model.transcript = ""
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         overlay.model.isSpeaking = false
         overlay.model.pendingConfirmations = []
+    }
+
+    /// Clears the overlay and cancels whatever it was showing, so dismissing
+    /// never leaves any of it running invisibly in the background.
+    private func dismissOverlay() {
+        cancelInFlightWork()
+        overlay.hide()
+        overlay.model.state = .idle
+        overlay.model.transcript = ""
+    }
+
+    /// Cancels whatever the server was still processing and immediately
+    /// starts a fresh listening session in its place — a press while
+    /// "working" means "never mind, let me try that again," not "close
+    /// this," so the overlay stays visible and just goes straight back to
+    /// listening instead of hiding.
+    private func cancelAndListenAgain() {
+        cancelInFlightWork()
+        Task { await beginSession() }
     }
 }

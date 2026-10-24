@@ -19,11 +19,20 @@ final class AudioCapture {
         channels: 1,
         interleaved: true
     )!
+    private var isRunning = false
 
     func start() throws {
+        // A second installTap on a bus that already has one is a hard
+        // AVAudioEngine crash (not a thrown error), so this must never be
+        // reached twice in a row without an intervening stop() — guard it
+        // here too, not just in whoever's deciding when to call start().
+        guard !isRunning else { return }
+        isRunning = true
+
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
+            isRunning = false
             throw NSError(domain: "AudioCapture", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Could not create audio converter for input format \(inputFormat)"
             ])
@@ -62,10 +71,18 @@ final class AudioCapture {
         }
 
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            isRunning = false
+            input.removeTap(onBus: 0)
+            throw error
+        }
     }
 
     func stop() {
+        guard isRunning else { return }
+        isRunning = false
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
