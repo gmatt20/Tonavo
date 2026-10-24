@@ -25,7 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow = MainWindowController(
             appState: appState,
             onSignIn: { [weak self] in self?.signInWithGoogle() },
-            onUndoToggle: { [weak self] entryID in self?.toggleUndo(for: entryID) }
+            onUndoToggle: { [weak self] entryID in self?.toggleUndo(for: entryID) },
+            onDeleteHistoryEntry: { [weak self] entryID in self?.deleteHistoryEntry(entryID) },
+            onClearHistory: { [weak self] in self?.clearHistory() }
         )
         mainWindow.show()
 
@@ -63,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await refreshSignInStatus()
             refreshTodaysPreview()
+            refreshHistory()
         }
     }
 
@@ -122,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 await refreshSignInStatus()
                 refreshTodaysPreview()
+                refreshHistory()
             } catch {
                 overlay.model.state = .error("Google sign-in failed: \(error.localizedDescription)")
                 overlay.show()
@@ -163,13 +167,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.overlay.model.workingStatus = message }
         }
         client.onActions = { [weak self] message in
-            Task { @MainActor in self?.present(message) }
+            Task { @MainActor in await self?.present(message) }
         }
         client.onSpeech = { [weak self] audio in
             Task { @MainActor in self?.speechOutput.play(audio) }
         }
         client.onError = { [weak self, weak client] message in
-            Task { @MainActor in self?.fail(message, for: client) }
+            Task { @MainActor in await self?.fail(message, for: client) }
         }
         session = client
         client.start(accessToken: accessToken, speakRepliesEnabled: appState.speakRepliesEnabled)
@@ -190,15 +194,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? audio.start()
     }
 
-    private func fail(_ message: String, for client: VoiceSessionClient?) {
+    private func fail(_ message: String, for client: VoiceSessionClient?) async {
         guard client === session else { return }
         audio.stop()
         overlay.model.state = .error(message)
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
-        appState.history.insert(
-            HistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true),
-            at: 0
-        )
+        await persistHistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true, undo: [])
         speakIfEnabled(message)
     }
 
@@ -211,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session?.end()
     }
 
-    private func present(_ message: ActionsMessage) {
+    private func present(_ message: ActionsMessage) async {
         let failed = message.actions.contains { $0.status == "failed" || $0.status == "rejected" }
         let undoActions = message.actions.filter { $0.status == "applied" }.compactMap(\.undo)
 
@@ -226,15 +227,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = undoActions
         overlay.model.pendingUndoDirection = .undo
 
-        let entry = HistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
-        appState.history.insert(entry, at: 0)
-        currentHistoryEntryID = entry.id
+        await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
         // No speakIfEnabled call here: when speech was requested, the server
         // already synthesized it concurrently with applying the actions and
         // it arrives via onSpeech — asking again here would just repeat it.
 
         if let focusWindow = message.focusWindow {
             refreshCalendarPreview(start: focusWindow.start, end: focusWindow.end)
+        }
+    }
+
+    /// Hydrates the Dashboard's journal from the server — history now lives
+    /// in Supabase, not just this session's memory, so it has to be fetched
+    /// rather than assumed empty. Called on launch and after signing in.
+    private func refreshHistory() {
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            if let entries = try? await HistoryAPI.list(accessToken: accessToken) {
+                self.appState.history = entries.map(HistoryEntry.init(dto:))
+            }
+        }
+    }
+
+    /// Persists a completed command (or confirm/undo batch) as a new
+    /// journal entry and mirrors it locally. If the command's own calendar
+    /// write already succeeded, a failure here shouldn't hide that result
+    /// from the user — it just falls back to a local-only entry with no
+    /// undo capability (since there's nothing server-side yet to target).
+    private func persistHistoryEntry(transcript: String, summary: String, isError: Bool, undo: [[String: JSONValue]]) async {
+        guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
+            appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
+            return
+        }
+        do {
+            let dto = try await HistoryAPI.create(
+                transcript: transcript, summary: summary, isError: isError, undo: undo, accessToken: accessToken
+            )
+            let entry = HistoryEntry(dto: dto)
+            appState.history.insert(entry, at: 0)
+            currentHistoryEntryID = entry.id
+        } catch {
+            appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
+        }
+    }
+
+    /// Removes one entry from the server permanently — the user's own
+    /// right to erase a stored conversation, separate from undoing the
+    /// calendar action it describes.
+    private func deleteHistoryEntry(_ entryID: UUID) {
+        appState.history.removeAll { $0.id == entryID }
+        if entryID == currentHistoryEntryID {
+            currentHistoryEntryID = nil
+            overlay.model.pendingUndo = []
+        }
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            try? await HistoryAPI.delete(entryID: entryID.uuidString, accessToken: accessToken)
+        }
+    }
+
+    /// Erases the user's entire stored journal.
+    private func clearHistory() {
+        appState.history = []
+        currentHistoryEntryID = nil
+        overlay.model.pendingUndo = []
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            try? await HistoryAPI.clear(accessToken: accessToken)
         }
     }
 
@@ -291,11 +350,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.overlay.model.pendingUndo = undone
             self.overlay.model.pendingUndoDirection = .undo
 
-            let entry = HistoryEntry(
+            await self.persistHistoryEntry(
                 transcript: "Confirmed", summary: summary, isError: !failures.isEmpty, undo: undone
             )
-            self.appState.history.insert(entry, at: 0)
-            self.currentHistoryEntryID = entry.id
 
             self.speakIfEnabled(summary)
         }
@@ -341,8 +398,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // so the user can just try again, rather than silently losing
             // the ability to undo this entry at all.
             let succeeded = !redone.isEmpty || failures.isEmpty
-            self.appState.history[freshIndex].undo = succeeded ? redone : undoActions
-            self.appState.history[freshIndex].undoDirection = succeeded ? nextDirection : directionBeforehand
+            let finalUndo = succeeded ? redone : undoActions
+            let finalDirection = succeeded ? nextDirection : directionBeforehand
+
+            // Persist the new undo state server-side; a failure here is
+            // only the bookkeeping write, not the calendar operation(s)
+            // above, so fall back to the locally computed values rather
+            // than losing the result of what just actually happened.
+            if let updated = try? await HistoryAPI.updateUndo(
+                entryID: entryID.uuidString, undo: finalUndo, direction: finalDirection.rawValue,
+                accessToken: accessToken
+            ) {
+                self.appState.history[freshIndex].undo = updated.undo
+                self.appState.history[freshIndex].undoDirection = UndoDirection(rawValue: updated.undoDirection) ?? finalDirection
+            } else {
+                self.appState.history[freshIndex].undo = finalUndo
+                self.appState.history[freshIndex].undoDirection = finalDirection
+            }
 
             if entryID == self.currentHistoryEntryID {
                 self.overlay.model.pendingUndo = self.appState.history[freshIndex].undo

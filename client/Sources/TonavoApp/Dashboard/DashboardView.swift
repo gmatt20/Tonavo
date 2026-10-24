@@ -18,6 +18,13 @@ struct DashboardView: View {
     /// command's writes. Shared with the overlay's own inline Undo button;
     /// see `AppDelegate.toggleUndo(for:)`.
     var onUndoToggle: (UUID) -> Void
+    /// Permanently erases one stored conversation, or all of them — the
+    /// user's own right to take back what's persisted, separate from
+    /// undoing the calendar action it describes.
+    var onDeleteHistoryEntry: (UUID) -> Void
+    var onClearHistory: () -> Void
+
+    @State private var isShowingClearConfirmation = false
 
     var body: some View {
         // One page, one scroll region — a calendar preview (especially a
@@ -226,6 +233,12 @@ struct DashboardView: View {
                     .font(Theme.TypeScale.title)
                     .foregroundStyle(Theme.ink.opacity(0.7))
                 Spacer(minLength: 0)
+                if !appState.history.isEmpty {
+                    Button("Clear") { isShowingClearConfirmation = true }
+                        .buttonStyle(.plain)
+                        .font(Theme.TypeScale.caption)
+                        .foregroundStyle(Theme.ink.opacity(0.4))
+                }
                 signedInStatus
             }
 
@@ -242,7 +255,7 @@ struct DashboardView: View {
 
                             LazyVStack(spacing: 10) {
                                 ForEach(group.entries) { entry in
-                                    HistoryRow(entry: entry, onUndoToggle: onUndoToggle)
+                                    HistoryRow(entry: entry, onUndoToggle: onUndoToggle, onDelete: onDeleteHistoryEntry)
                                         .transition(.opacity.combined(with: .move(edge: .top)))
                                 }
                             }
@@ -251,6 +264,14 @@ struct DashboardView: View {
                 }
                 .animation(.smooth(duration: 0.3), value: appState.history.map(\.id))
             }
+        }
+        .confirmationDialog(
+            "Delete all conversation history?", isPresented: $isShowingClearConfirmation, titleVisibility: .visible
+        ) {
+            Button("Delete All", role: .destructive, action: onClearHistory)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently erases every stored conversation. This can't be undone.")
         }
     }
 
@@ -326,6 +347,7 @@ private struct BreathingGlyph: View {
 private struct HistoryRow: View {
     let entry: HistoryEntry
     var onUndoToggle: (UUID) -> Void
+    var onDelete: (UUID) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -349,9 +371,20 @@ private struct HistoryRow: View {
             Spacer(minLength: 0)
 
             VStack(alignment: .trailing, spacing: 6) {
-                Text(entry.timestamp, style: .relative)
-                    .font(Theme.TypeScale.caption)
-                    .foregroundStyle(Theme.ink.opacity(0.4))
+                HStack(spacing: 6) {
+                    Text(entry.timestamp, style: .relative)
+                        .font(Theme.TypeScale.caption)
+                        .foregroundStyle(Theme.ink.opacity(0.4))
+                    Button {
+                        onDelete(entry.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.ink.opacity(0.3))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Delete this conversation")
+                }
 
                 if !entry.undo.isEmpty {
                     Button(entry.undoDirection == .undo ? "Undo" : "Redo") {
@@ -371,13 +404,13 @@ private struct HistoryRow: View {
 }
 
 #Preview("Signed out") {
-    DashboardView(appState: AppState(), onSignIn: {}, onUndoToggle: { _ in })
+    DashboardView(appState: AppState(), onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
-    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in })
+    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }
 
 #Preview("Signed in, week grid") {
@@ -408,7 +441,7 @@ private struct HistoryRow: View {
             id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil),
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
-    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in })
+    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }
 
 #Preview("Signed in, with history") {
@@ -425,5 +458,5 @@ private struct HistoryRow: View {
             transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true
         ),
     ]
-    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in })
+    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }

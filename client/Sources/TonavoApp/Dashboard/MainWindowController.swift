@@ -8,18 +8,28 @@ final class MainWindowController {
     private let appState: AppState
     private let onSignIn: () -> Void
     private let onUndoToggle: (UUID) -> Void
+    private let onDeleteHistoryEntry: (UUID) -> Void
+    private let onClearHistory: () -> Void
     private var window: NSWindow?
 
-    init(appState: AppState, onSignIn: @escaping () -> Void, onUndoToggle: @escaping (UUID) -> Void) {
+    init(
+        appState: AppState, onSignIn: @escaping () -> Void, onUndoToggle: @escaping (UUID) -> Void,
+        onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void
+    ) {
         self.appState = appState
         self.onSignIn = onSignIn
         self.onUndoToggle = onUndoToggle
+        self.onDeleteHistoryEntry = onDeleteHistoryEntry
+        self.onClearHistory = onClearHistory
     }
 
     func show() {
         if window == nil {
             let hosting = NSHostingView(
-                rootView: DashboardView(appState: appState, onSignIn: onSignIn, onUndoToggle: onUndoToggle)
+                rootView: DashboardView(
+                    appState: appState, onSignIn: onSignIn, onUndoToggle: onUndoToggle,
+                    onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
+                )
             )
             let win = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),

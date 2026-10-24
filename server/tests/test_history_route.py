@@ -31,6 +31,77 @@ def test_list_history_returns_the_callers_entries(mock_verify, mock_list):
     mock_list.assert_called_once_with("user_1")
 
 
+@patch("app.routes.history.store.insert_entry", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_create_entry_inserts_scoped_to_the_caller(mock_verify, mock_insert):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_insert.return_value = {
+        "id": "entry_1",
+        "created_at": "2026-11-01T00:00:00Z",
+        "transcript": "Move my 3pm to Thursday",
+        "summary": "Done.",
+        "is_error": False,
+        "undo": [{"type": "update_event", "event_id": "evt_1"}],
+        "undo_direction": "undo",
+    }
+
+    response = client.post(
+        "/history",
+        json={
+            "transcript": "Move my 3pm to Thursday",
+            "summary": "Done.",
+            "undo": [{"type": "update_event", "event_id": "evt_1"}],
+        },
+        headers=_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "entry_1"
+    mock_insert.assert_called_once_with(
+        "user_1", "Move my 3pm to Thursday", "Done.", False, [{"type": "update_event", "event_id": "evt_1"}]
+    )
+
+
+@patch("app.routes.history.store.update_undo", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_update_entry_undo_scopes_to_the_caller(mock_verify, mock_update):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_update.return_value = {
+        "id": "entry_1",
+        "created_at": "2026-11-01T00:00:00Z",
+        "transcript": "Move my 3pm to Thursday",
+        "summary": "Done.",
+        "is_error": False,
+        "undo": [{"type": "delete_event", "event_id": "evt_new"}],
+        "undo_direction": "redo",
+    }
+
+    response = client.patch(
+        "/history/entry_1",
+        json={"undo": [{"type": "delete_event", "event_id": "evt_new"}], "undo_direction": "redo"},
+        headers=_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["undo_direction"] == "redo"
+    mock_update.assert_called_once_with(
+        "user_1", "entry_1", [{"type": "delete_event", "event_id": "evt_new"}], "redo"
+    )
+
+
+@patch("app.routes.history.store.update_undo", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_update_entry_undo_404s_when_the_entry_is_not_found(mock_verify, mock_update):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_update.return_value = None
+
+    response = client.patch(
+        "/history/missing", json={"undo": [], "undo_direction": "undo"}, headers=_HEADERS
+    )
+
+    assert response.status_code == 404
+
+
 @patch("app.routes.history.store.delete_entry", new_callable=AsyncMock)
 @patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
 def test_delete_entry_scopes_to_the_caller(mock_verify, mock_delete):
