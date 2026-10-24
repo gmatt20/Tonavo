@@ -18,5 +18,11 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
 
+    # Fernet key (generate with `Fernet.generate_key()`) encrypting
+    # transcript/summary/undo content before it's written to
+    # history_entries — see app/history/crypto.py. Losing this key makes
+    # every stored row permanently unreadable; there is no recovery.
+    history_encryption_key: str = ""
+
 
 settings = Settings()

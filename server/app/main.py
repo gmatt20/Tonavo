@@ -13,6 +13,7 @@ from app.intent.claude import ClaudeIntentParser
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
+from app.routes.history import router as history_router
 from app.routes.speak import router as speak_router
 from app.schemas.actions import Action, ActionType, BlockTime, CreateEvent, DeleteEvent, FindFreeTime, QuerySchedule, UpdateEvent
 from app.stt.deepgram import DeepgramTranscriber
@@ -25,6 +26,7 @@ app = FastAPI(title="Tonavo server")
 app.include_router(actions_router)
 app.include_router(auth_router)
 app.include_router(calendar_router)
+app.include_router(history_router)
 app.include_router(speak_router)
 
 _intent_parser = ClaudeIntentParser()
