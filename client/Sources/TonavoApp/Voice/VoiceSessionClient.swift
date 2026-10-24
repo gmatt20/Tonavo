@@ -27,15 +27,12 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     private var task: URLSessionWebSocketTask?
     private var urlSession: URLSession!
     private let serverURL: URL
-    private var pendingAccessToken: String?
+    private var handshake: VoiceSessionHandshake?
     /// Whether the server will follow "actions" with a "speech" message —
     /// set from the same handshake flag, so the receive loop knows "actions"
     /// isn't the last message to expect in that case.
     private var expectsSpeech = false
     private var isConnected = false
-    /// IANA name (e.g. "America/Los_Angeles") the server grounds date
-    /// resolution in — see `AppState.effectiveTimeZoneIdentifier`.
-    private var timeZoneIdentifier = "UTC"
 
     init(serverURL: URL = ServerConfig.voiceWebSocketURL) {
         self.serverURL = serverURL
@@ -43,10 +40,12 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
     }
 
-    func start(accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String) {
-        pendingAccessToken = accessToken
+    func start(accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String, conversation: [ConversationTurn] = []) {
+        handshake = VoiceSessionHandshake(
+            accessToken: accessToken, speakReplies: speakRepliesEnabled,
+            timezone: timeZoneIdentifier, conversation: conversation
+        )
         expectsSpeech = speakRepliesEnabled
-        self.timeZoneIdentifier = timeZoneIdentifier
         let task = urlSession.webSocketTask(with: serverURL)
         self.task = task
         task.resume()
@@ -80,8 +79,9 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         didOpenWithProtocol protocol: String?
     ) {
         isConnected = true
-        guard let accessToken = pendingAccessToken else { return }
-        sendJSON(["access_token": accessToken, "speak_replies": expectsSpeech, "timezone": timeZoneIdentifier])
+        guard let handshake else { return }
+        sendJSON(handshake)
+        self.handshake = nil
         receiveLoop()
         onConnected?()
     }
@@ -91,8 +91,8 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         onError?("Couldn't reach the Tonavo server: \(error.localizedDescription)")
     }
 
-    private func sendJSON(_ object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object),
+    private func sendJSON(_ object: some Encodable) {
+        guard let data = try? JSONEncoder().encode(object),
               let text = String(data: data, encoding: .utf8) else { return }
         task?.send(.string(text)) { [weak self] error in
             if let error { self?.onError?("Handshake failed: \(error.localizedDescription)") }

@@ -10,6 +10,7 @@ from app.auth.supabase import verify_session
 from app.calendar.context import fetch_calendar_context
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.intent.claude import ClaudeIntentParser
+from app.intent.conversation import parse_conversation
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
@@ -151,7 +152,8 @@ async def voice_session(ws: WebSocket) -> None:
     transcript/action events back out.
 
     First client message must be {"access_token": "<supabase session token>",
-    "speak_replies": bool, "timezone": "<IANA name, e.g. America/Los_Angeles>"}.
+    "speak_replies": bool, "timezone": "<IANA name, e.g. America/Los_Angeles>",
+    "conversation": [<recent widget turns, optional>]}.
     Every message after that is a raw audio chunk until the client sends the
     sentinel text message "__end__".
     """
@@ -167,6 +169,7 @@ async def voice_session(ws: WebSocket) -> None:
 
     try:
         user = await _authenticate(handshake.get("access_token", ""))
+        conversation = parse_conversation(handshake.get("conversation", []))
         calendar = await GoogleCalendarClient.for_user(user["id"])
         calendar_context, existing_event_ids = await fetch_calendar_context(calendar)
     except (ValueError, NoLinkedGoogleAccount) as exc:
@@ -210,7 +213,7 @@ async def voice_session(ws: WebSocket) -> None:
     speculative_audio: asyncio.Task[bytes] | None = None
     try:
         await ws.send_json({"type": "status", "message": "Checking your calendar…"})
-        intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone)
+        intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone, conversation)
         # Start speaking the model's optimistic reply now, concurrently with
         # actually applying the actions (real Google Calendar API calls) —
         # by the time that finishes, the audio is often already synthesized

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private var mainWindow: MainWindowController!
     private var session: VoiceSessionClient?
+    private var conversation = WidgetConversation()
     /// Which `appState.history` entry the overlay's own inline Undo button
     /// currently corresponds to — `nil` whenever the overlay isn't showing
     /// a freshly-applied result (idle, listening, working, or dismissed).
@@ -123,6 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             do {
                 let (accessToken, googleRefreshToken) = try await googleSignIn.signIn()
+                // Reauthentication may switch accounts; no widget context may
+                // cross that boundary.
+                dismissOverlay()
                 if let googleRefreshToken {
                     try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
                 }
@@ -141,12 +145,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func beginSession() async {
+        conversation.activate()
+        let conversationID = conversation.id
         guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
+            guard conversation.id == conversationID else { return }
             overlay.model.state = .error("Sign in with Google from the menu bar first.")
             overlay.show()
             return
         }
 
+        guard conversation.id == conversationID else { return }
         overlay.model.transcript = ""
         overlay.model.state = .connecting
         // A new command has nothing to do with whatever Confirm/Undo
@@ -163,17 +171,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.onConnected = { [weak self, weak client] in
             Task { @MainActor in self?.startMic(for: client) }
         }
-        client.onTranscript = { [weak self] text, _ in
-            Task { @MainActor in self?.overlay.model.transcript = text }
+        client.onTranscript = { [weak self, weak client] text, _ in
+            Task { @MainActor in
+                guard let self, let client, client === self.session else { return }
+                self.overlay.model.transcript = text
+            }
         }
-        client.onStatus = { [weak self] message in
-            Task { @MainActor in self?.overlay.model.workingStatus = message }
+        client.onStatus = { [weak self, weak client] message in
+            Task { @MainActor in
+                guard let self, let client, client === self.session else { return }
+                self.overlay.model.workingStatus = message
+            }
         }
-        client.onActions = { [weak self] message in
-            Task { @MainActor in await self?.present(message) }
+        client.onActions = { [weak self, weak client] message in
+            Task { @MainActor in
+                guard let self, let client, client === self.session else { return }
+                self.conversation.append(ConversationTurn(message: message), conversationID: conversationID)
+                await self.present(message)
+            }
         }
-        client.onSpeech = { [weak self] audio in
-            Task { @MainActor in self?.speechOutput.play(audio) }
+        client.onSpeech = { [weak self, weak client] audio in
+            Task { @MainActor in
+                guard let self, let client, client === self.session else { return }
+                self.speechOutput.play(audio)
+            }
         }
         client.onError = { [weak self, weak client] message in
             Task { @MainActor in await self?.fail(message, for: client) }
@@ -182,7 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.start(
             accessToken: accessToken,
             speakRepliesEnabled: appState.speakRepliesEnabled,
-            timeZoneIdentifier: appState.effectiveTimeZoneIdentifier
+            timeZoneIdentifier: appState.effectiveTimeZoneIdentifier,
+            conversation: conversation.turns
         )
     }
 
@@ -282,7 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// write already succeeded, a failure here shouldn't hide that result
     /// from the user — it just falls back to a local-only entry with no
     /// undo capability (since there's nothing server-side yet to target).
-    private func persistHistoryEntry(transcript: String, summary: String, isError: Bool, undo: [[String: JSONValue]]) async {
+    private func persistHistoryEntry(
+        transcript: String, summary: String, isError: Bool, undo: [[String: JSONValue]], conversationID: UUID? = nil
+    ) async {
+        let targetConversationID = conversationID ?? conversation.id
         guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
             appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
             return
@@ -293,7 +318,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             let entry = HistoryEntry(dto: dto)
             appState.history.insert(entry, at: 0)
-            currentHistoryEntryID = entry.id
+            if conversation.isActive, conversation.id == targetConversationID {
+                currentHistoryEntryID = entry.id
+            }
         } catch {
             appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
         }
@@ -351,6 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// button — see server/app/routes/actions.py's POST /actions/confirm.
     private func confirmPendingActions() {
         let actions = overlay.model.pendingConfirmations
+        let conversationID = conversation.id
         guard !actions.isEmpty else { return }
         overlay.model.pendingConfirmations = []
 
@@ -359,9 +387,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             var failures: [String] = []
             var undone: [[String: JSONValue]] = []
+            var outcomes: [ConversationOutcome] = []
             for action in actions {
                 do {
                     let result = try await ActionsAPI.confirm(action, accessToken: accessToken)
+                    outcomes.append(ConversationOutcome(action: action, status: result.status, reason: result.reason, undo: result.undo))
                     if result.status == "applied" {
                         if let undo = result.undo { undone.append(undo) }
                     } else if let reason = result.reason {
@@ -373,16 +403,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             let summary = failures.isEmpty ? "Done." : failures.joined(separator: " ")
-            self.overlay.model.state =
-                failures.isEmpty ? .result(summary: summary, undoable: !undone.isEmpty) : .error(summary)
-            self.overlay.model.pendingUndo = undone
-            self.overlay.model.pendingUndoDirection = .undo
+            self.conversation.append(ConversationTurn(
+                kind: "confirmation", transcript: "Confirmed the pending actions.", reply: summary, outcomes: outcomes
+            ), conversationID: conversationID)
+            if self.conversation.id == conversationID {
+                self.overlay.model.state =
+                    failures.isEmpty ? .result(summary: summary, undoable: !undone.isEmpty) : .error(summary)
+                self.overlay.model.pendingUndo = undone
+                self.overlay.model.pendingUndoDirection = .undo
+            }
 
+            // A dismissed widget still needs its successful calendar changes
+            // in the journal, without attaching them to a new conversation.
             await self.persistHistoryEntry(
-                transcript: "Confirmed", summary: summary, isError: !failures.isEmpty, undo: undone
+                transcript: "Confirmed", summary: summary, isError: !failures.isEmpty, undo: undone,
+                conversationID: conversationID
             )
 
-            self.speakIfEnabled(summary)
+            if self.conversation.id == conversationID { self.speakIfEnabled(summary) }
         }
     }
 
@@ -396,6 +434,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func toggleUndo(for entryID: UUID) {
         guard let index = appState.history.firstIndex(where: { $0.id == entryID }) else { return }
         let undoActions = appState.history[index].undo
+        let conversationID = conversation.id
+        let originalTranscript = appState.history[index].transcript
         guard !undoActions.isEmpty else { return }
         let directionBeforehand = appState.history[index].undoDirection
         let nextDirection: UndoDirection = directionBeforehand == .undo ? .redo : .undo
@@ -408,9 +448,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             var failures: [String] = []
             var redone: [[String: JSONValue]] = []
+            var outcomes: [ConversationOutcome] = []
             for undo in undoActions {
                 do {
                     let result = try await ActionsAPI.undo(undo, accessToken: accessToken)
+                    outcomes.append(ConversationOutcome(action: undo, status: result.status, reason: result.reason, undo: result.undo))
                     if result.status == "applied" {
                         if let next = result.undo { redone.append(next) }
                     } else if let reason = result.reason {
@@ -420,6 +462,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     failures.append("Couldn't reach the Tonavo server.")
                 }
             }
+
+            let verb = directionBeforehand == .undo ? "Undo" : "Redo"
+            self.conversation.append(ConversationTurn(
+                kind: directionBeforehand.rawValue,
+                transcript: "\(verb): \(originalTranscript)",
+                reply: failures.isEmpty ? "\(verb) completed." : failures.joined(separator: " "),
+                outcomes: outcomes
+            ), conversationID: conversationID)
 
             guard let freshIndex = self.appState.history.firstIndex(where: { $0.id == entryID }) else { return }
             // Nothing went through — restore exactly what was there before
@@ -485,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Clears the overlay and cancels whatever it was showing, so dismissing
     /// never leaves any of it running invisibly in the background.
     private func dismissOverlay() {
+        conversation.reset()
         cancelInFlightWork()
         overlay.hide()
         overlay.model.state = .idle
