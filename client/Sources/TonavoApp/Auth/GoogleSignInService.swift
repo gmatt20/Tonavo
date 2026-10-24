@@ -1,4 +1,5 @@
 import Auth
+import AppKit
 import Foundation
 
 /// Signs the user in with Google through Supabase, requesting Calendar
@@ -40,11 +41,18 @@ final class GoogleSignInService {
     /// (for our server's websocket) and Google's refresh token (to hand to
     /// POST /auth/google-token so the server can act on the Calendar later).
     func signIn() async throws -> (accessToken: String, googleRefreshToken: String?) {
+        guard let anchor = NSApp.mainWindow ?? NSApp.keyWindow else {
+            throw OAuthBrowserError.missingWindow
+        }
+        let browser = OAuthBrowser(anchor: anchor)
         let session = try await auth.signInWithOAuth(
             provider: .google,
             redirectTo: URL(string: "tonavo://auth-callback"),
             scopes: "https://www.googleapis.com/auth/calendar.events",
-            queryParams: [("access_type", "offline"), ("prompt", "consent")]
+            queryParams: [("access_type", "offline"), ("prompt", "consent")],
+            launchFlow: { url in
+                try await browser.authenticate(url: url, callbackScheme: "tonavo")
+            }
         )
         return (session.accessToken, session.providerRefreshToken)
     }
