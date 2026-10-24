@@ -132,6 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let client, client === session else { return } // recording already stopped
         overlay.model.state = .listening
         audio.onChunk = { [weak client] data in client?.sendAudioChunk(data) }
+        audio.onLevel = { [weak self] level in
+            Task { @MainActor in self?.overlay.model.audioLevel = level }
+        }
         try? audio.start()
     }
 
@@ -139,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard client === session else { return }
         audio.stop()
         overlay.model.state = .error(message)
+        overlay.model.audioLevel = 0
         appState.history.insert(
             HistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true),
             at: 0
@@ -150,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard session != nil else { return } // beginSession bailed out (e.g. not signed in)
         audio.stop()
         overlay.model.state = .working
+        overlay.model.audioLevel = 0
         session?.end()
     }
 

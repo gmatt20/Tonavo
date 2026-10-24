@@ -8,7 +8,7 @@ struct OverlayView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VoiceIndicator(state: model.state)
+            VoiceIndicator(model: model)
                 .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 4) {

@@ -5,29 +5,39 @@ import SwiftUI
 /// even before reading the label next to it:
 /// - idle: still, quiet
 /// - connecting/working: a slow breathing pulse (something is happening)
-/// - listening: a slow continuous rotation (actively receiving)
+/// - listening: the sun's ring and rays keep turning while the waveform
+///   bars inside stay put and move live with the microphone, like a call
 /// - result/error: still, at full presence
 struct VoiceIndicator: View {
-    let state: OverlayState
+    @ObservedObject var model: OverlayModel
 
     var body: some View {
         TimelineView(.animation(paused: !isAnimated)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            TonavoMark(tint: tint)
-                .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
-                .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 2.6) : 1)
+            ZStack {
+                SunGlyph.image
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
+                LiveWaveformBars(level: CGFloat(model.audioLevel), isListening: isListening, tint: tint)
+            }
+            .foregroundStyle(tint)
+            .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 2.6) : 1)
         }
-        .frame(width: 26, height: 26)
+        .frame(width: 44, height: 44)
         .animation(.smooth(duration: 0.35), value: tint)
         .accessibilityHidden(true) // decorative; the headline text next to it carries the state
     }
 
+    private var state: OverlayState { model.state }
     private var isAnimated: Bool { isRotating || isPulsing }
 
-    private var isRotating: Bool {
+    private var isListening: Bool {
         if case .listening = state { return true }
         return false
     }
+
+    private var isRotating: Bool { isListening }
 
     private var isPulsing: Bool {
         switch state {
@@ -61,11 +71,22 @@ struct VoiceIndicator: View {
             id: \.0
         ) { label, state in
             VStack(spacing: 8) {
-                VoiceIndicator(state: state)
+                VoiceIndicator(model: { let m = OverlayModel(); m.state = state; return m }())
                 Text(label).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
+    .padding(40)
+    .background(Theme.surface)
+}
+
+#Preview("Listening, live level") {
+    VoiceIndicator(model: {
+        let m = OverlayModel()
+        m.state = .listening
+        m.audioLevel = 0.08
+        return m
+    }())
     .padding(40)
     .background(Theme.surface)
 }

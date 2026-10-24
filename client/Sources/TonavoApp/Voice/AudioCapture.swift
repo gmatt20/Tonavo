@@ -4,6 +4,9 @@ import AVFoundation
 /// linear16 PCM chunks, matching the server's Deepgram stream config exactly.
 final class AudioCapture {
     var onChunk: ((Data) -> Void)?
+    /// Raw RMS amplitude of each buffer, roughly 0...1 — unshaped signal data;
+    /// any gain curve for display belongs in the UI layer, not here.
+    var onLevel: ((Float) -> Void)?
 
     private let engine = AVAudioEngine()
     private let targetFormat = AVAudioFormat(
@@ -24,6 +27,7 @@ final class AudioCapture {
 
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
             guard let self else { return }
+            self.reportLevel(buffer)
 
             // Size the output for exactly what this one input buffer can
             // produce, plus headroom — the ratio can round up.
@@ -60,5 +64,14 @@ final class AudioCapture {
     func stop() {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+    }
+
+    private func reportLevel(_ buffer: AVAudioPCMBuffer) {
+        guard let onLevel, let channelData = buffer.floatChannelData?[0] else { return }
+        let frameLength = Int(buffer.frameLength)
+        guard frameLength > 0 else { return }
+        var sum: Float = 0
+        for i in 0..<frameLength { sum += channelData[i] * channelData[i] }
+        onLevel(sqrt(sum / Float(frameLength)))
     }
 }
