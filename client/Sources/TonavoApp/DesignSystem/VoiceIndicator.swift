@@ -4,12 +4,19 @@ import SwiftUI
 /// distinct, readable motion per state, so the state is legible at a glance
 /// even before reading the label next to it:
 /// - idle: still, quiet
-/// - connecting/working: a slow breathing pulse (something is happening)
-/// - listening, or speaking its reply: the sun's ring and rays keep turning
+/// - connecting/working: the rays pulse in place — a soft, repeated grow
+///   and shrink — while the ring itself stays put; visible processing
+///   without the whole glyph looking unsteady
+/// - listening, or speaking its reply: the ring and rays turn together
 ///   while the waveform bars inside stay put and move live with whichever
 ///   audio is actually happening — your voice going in, or Tonavo's coming
 ///   back out — like a call
 /// - result/error once the reply has finished playing: still, at full presence
+///
+/// The ring and rays are drawn natively (`SunRays`, a plain `Circle` for
+/// the ring) rather than using the flattened `SunGlyph` bitmap, specifically
+/// so the rays can animate independently of the ring — a single flattened
+/// image can't do that.
 struct VoiceIndicator: View {
     @ObservedObject var model: OverlayModel
 
@@ -17,14 +24,21 @@ struct VoiceIndicator: View {
         TimelineView(.animation(paused: !isAnimated)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             ZStack {
-                SunGlyph.image
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
+                ZStack {
+                    // Ring: radius 74, stroke-width 14 of the real asset's
+                    // 342-unit viewBox — see sun-glyph.svg.
+                    Circle()
+                        .stroke(tint, lineWidth: 44 * 14 / 342)
+                        .frame(width: 44 * 148 / 342, height: 44 * 148 / 342)
+                    SunRays()
+                        .fill(tint)
+                        .frame(width: 44, height: 44)
+                        .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 3.6) : 1)
+                }
+                .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
                 LiveWaveformBars(levels: model.audioLevels.map(CGFloat.init), isActive: isAudioActive, tint: tint)
             }
             .foregroundStyle(tint)
-            .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 2.6) : 1)
         }
         .frame(width: 44, height: 44)
         .animation(.smooth(duration: 0.35), value: tint)
