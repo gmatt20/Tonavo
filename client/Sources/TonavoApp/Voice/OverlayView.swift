@@ -1,12 +1,30 @@
 import SwiftUI
 
+/// Reports the overlay's true rendered height up to `OverlayWindowController`,
+/// which resizes the real NSWindow to match (SwiftUI can wrap/grow its own
+/// view, but can't resize the AppKit window hosting it).
+struct OverlayHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 /// The centerpiece of Tonavo: a small floating Liquid Glass panel that shows
 /// listening/thinking state and the outcome of a voice command. Stays
 /// compact and quiet at idle, becomes the focal point while recording.
+///
+/// The reply can be longer than one line fits — rather than truncating it
+/// to a single clipped line, the text wraps up to a few lines and the panel
+/// itself grows to fit (`onHeightChange`, read by `OverlayWindowController`
+/// to resize the real NSWindow). Only a genuinely long reply still
+/// truncates past that — reasonable, since it's also spoken aloud in full
+/// and logged in the Dashboard either way, so nothing is actually lost.
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     var onDismiss: () -> Void
     var onConfirm: () -> Void
+    var onHeightChange: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -17,6 +35,8 @@ struct OverlayView: View {
                 Text(headline)
                     .font(.system(size: 15, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.ink)
+                    .lineLimit(1...5)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if !model.transcript.isEmpty {
                     Text(model.transcript)
@@ -46,6 +66,12 @@ struct OverlayView: View {
         .frame(width: 400, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.smooth(duration: 0.3), value: model.state)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: OverlayHeightKey.self, value: geo.size.height)
+            }
+        )
+        .onPreferenceChange(OverlayHeightKey.self, perform: onHeightChange)
     }
 
     private var closeButton: some View {

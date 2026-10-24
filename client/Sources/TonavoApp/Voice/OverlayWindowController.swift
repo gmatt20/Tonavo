@@ -13,6 +13,14 @@ final class OverlayWindowController {
     /// Fired when the user taps Confirm on a pending destructive/ambiguous
     /// action — actually applying it is the caller's job.
     var onConfirmRequested: (() -> Void)?
+    /// The overlay's resting height — matches what `OverlayView` renders for
+    /// a single-line reply. A fresh `show()` always starts here; a longer
+    /// reply grows the window from there via `updateHeight`.
+    private let defaultHeight: CGFloat = 96
+    /// Caps how far the panel grows — like Siri's result card, it makes room
+    /// for a few lines of real content, but a very long reply still
+    /// truncates past this rather than taking over the screen.
+    private let maxHeight: CGFloat = 220
     private var window: NSWindow?
 
     func show() {
@@ -21,11 +29,12 @@ final class OverlayWindowController {
                 rootView: OverlayView(
                     model: model,
                     onDismiss: { [weak self] in self?.onDismissRequested?() },
-                    onConfirm: { [weak self] in self?.onConfirmRequested?() }
+                    onConfirm: { [weak self] in self?.onConfirmRequested?() },
+                    onHeightChange: { [weak self] height in self?.updateHeight(height) }
                 )
             )
             let panel = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 400, height: 96),
+                contentRect: NSRect(x: 0, y: 0, width: 400, height: defaultHeight),
                 styleMask: [.borderless],
                 backing: .buffered,
                 defer: false
@@ -38,6 +47,10 @@ final class OverlayWindowController {
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
             window = panel
+        } else {
+            // Each new session starts compact again — it shouldn't inherit
+            // the expanded height a previous long reply left behind.
+            resetHeight()
         }
         positionNearTopCenter()
         window?.orderFrontRegardless()
@@ -45,6 +58,29 @@ final class OverlayWindowController {
 
     func hide() {
         window?.orderOut(nil)
+    }
+
+    /// Grows (or shrinks) the real NSWindow to match the SwiftUI content's
+    /// true rendered height, anchored at the top like Siri's expanding
+    /// result card — the top edge stays put and the window grows downward,
+    /// so it never drifts from where the user is already looking.
+    private func updateHeight(_ contentHeight: CGFloat) {
+        guard let window, contentHeight > 0 else { return }
+        let target = min(max(contentHeight, defaultHeight), maxHeight)
+        guard abs(target - window.frame.height) > 0.5 else { return }
+
+        var frame = window.frame
+        frame.origin.y -= target - frame.height
+        frame.size.height = target
+        window.setFrame(frame, display: true, animate: true)
+    }
+
+    private func resetHeight() {
+        guard let window, window.frame.height != defaultHeight else { return }
+        var frame = window.frame
+        frame.origin.y += frame.height - defaultHeight
+        frame.size.height = defaultHeight
+        window.setFrame(frame, display: false)
     }
 
     private func positionNearTopCenter() {
