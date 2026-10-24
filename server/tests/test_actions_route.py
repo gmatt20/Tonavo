@@ -1,0 +1,94 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi.testclient import TestClient
+from googleapiclient.errors import HttpError
+
+from app.calendar.google_calendar import NoLinkedGoogleAccount
+from app.main import app
+
+client = TestClient(app)
+
+_HEADERS = {"Authorization": "Bearer good-token"}
+_CREATE_EVENT = {
+    "type": "create_event",
+    "confidence": 0.9,
+    "event": {"title": "Focus time", "start": "2026-11-01T15:00:00Z", "end": "2026-11-01T16:00:00Z"},
+}
+_DELETE_EVENT = {"type": "delete_event", "confidence": 0.9, "event_id": "evt_1"}
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_create_event_applies_without_checking_existing_events(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    calendar.apply = MagicMock(return_value={"undo": {"type": "delete_event", "event_id": "evt_new"}})
+
+    response = client.post("/actions/confirm", json={"action": _CREATE_EVENT}, headers=_HEADERS)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "applied", "undo": {"type": "delete_event", "event_id": "evt_new"}}
+    calendar.apply.assert_called_once()
+
+
+@patch("app.routes.actions.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_delete_event_applies_when_the_event_still_exists(mock_verify, mock_for_user, mock_fetch_context):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_fetch_context.return_value = ({}, {"evt_1"})
+    calendar = mock_for_user.return_value
+    calendar.apply = MagicMock(return_value={"undo": {"type": "restore_event", "event": {}}})
+
+    response = client.post("/actions/confirm", json={"action": _DELETE_EVENT}, headers=_HEADERS)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "applied"
+
+
+@patch("app.routes.actions.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_delete_event_is_rejected_when_the_event_is_gone(mock_verify, mock_for_user, mock_fetch_context):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_fetch_context.return_value = ({}, {"evt_other"})
+    calendar = mock_for_user.return_value
+
+    response = client.post("/actions/confirm", json={"action": _DELETE_EVENT}, headers=_HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "rejected"
+    assert "evt_1" in body["reason"]
+    calendar.apply.assert_not_called()
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_a_failed_write_is_reported_cleanly(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    resp = SimpleNamespace(status=404, reason="Not Found")
+    calendar.apply = MagicMock(side_effect=HttpError(resp, b'{"error": {"message": "not found"}}'))
+
+    response = client.post("/actions/confirm", json={"action": _CREATE_EVENT}, headers=_HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert "not found" in body["reason"]
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_no_linked_google_account_is_reported_cleanly(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.side_effect = NoLinkedGoogleAccount("No Google account linked for user user_1.")
+
+    response = client.post("/actions/confirm", json={"action": _CREATE_EVENT}, headers=_HEADERS)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert "No Google account linked" in body["reason"]

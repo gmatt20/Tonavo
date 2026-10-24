@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.main import _apply_validated, _authenticate, _fetch_calendar_context, _final_reply, app
+from app.main import _apply_validated, _authenticate, _final_reply, app
 from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
@@ -28,16 +28,6 @@ async def test_authenticate_returns_the_verified_user(mock_verify):
 
     assert user == {"id": "user_1", "email": "a@example.com"}
     mock_verify.assert_awaited_once_with("good-token")
-
-
-async def test_fetch_calendar_context_builds_context_from_real_events():
-    calendar = MagicMock()
-    calendar.list_events.return_value = [{"id": "evt_1"}, {"id": "evt_2"}]
-
-    calendar_context, existing_event_ids = await _fetch_calendar_context(calendar)
-
-    assert "events" in calendar_context and "now" in calendar_context
-    assert existing_event_ids == {"evt_1", "evt_2"}
 
 
 async def test_apply_validated_applies_ok_write_actions_and_returns_undo():

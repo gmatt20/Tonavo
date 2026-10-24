@@ -40,7 +40,14 @@ Rules:
 
 class _ActionsInput(BaseModel):
     actions: list[Action]
-    reply: str = Field(description="Short, natural spoken reply to the user, grounded in the real calendar context.")
+    # Defaulted, not required: the schema and system prompt both ask the
+    # model to always fill this, but a forced tool call can still omit an
+    # optional-looking field in practice. Making it required here turned
+    # that into a hard crash on every such response instead of a degraded
+    # reply — parse() fills a fallback when the model leaves it blank.
+    reply: str = Field(
+        default="", description="Short, natural spoken reply to the user, grounded in the real calendar context."
+    )
 
 
 _TOOL = {
@@ -75,4 +82,16 @@ class ClaudeIntentParser(IntentParser):
 
         tool_use = next(b for b in response.content if b.type == "tool_use")
         parsed = _ActionsInput.model_validate(tool_use.input)
-        return IntentResult(transcript=transcript, actions=parsed.actions, reply=parsed.reply)
+        reply = parsed.reply or _fallback_reply(parsed.actions)
+        return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply)
+
+
+def _fallback_reply(actions: list[Action]) -> str:
+    """Used only when the model forgets to fill "reply" — keeps the session
+    useful instead of surfacing an empty string to the user.
+    """
+    if not actions:
+        return "I didn't catch anything to act on there."
+    if len(actions) == 1:
+        return "On it."
+    return f"On it — {len(actions)} things."

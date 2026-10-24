@@ -1,29 +1,29 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+import logging
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from googleapiclient.errors import HttpError
 
 from app.auth.supabase import verify_session
+from app.calendar.context import fetch_calendar_context
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.intent.claude import ClaudeIntentParser
+from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.speak import router as speak_router
 from app.schemas.actions import ActionType
 from app.stt.deepgram import DeepgramTranscriber
 from app.validator import ActionValidator, ValidatedAction, ValidationStatus
 
+logger = logging.getLogger("tonavo")
+
 app = FastAPI(title="Tonavo server")
+app.include_router(actions_router)
 app.include_router(auth_router)
 app.include_router(speak_router)
 
 _intent_parser = ClaudeIntentParser()
 _validator = ActionValidator()
-
-# How far around "now" to pull events for resolving references like "my 3pm"
-# or "next Thursday" against the user's real calendar.
-_CONTEXT_WINDOW_PAST = timedelta(days=1)
-_CONTEXT_WINDOW_FUTURE = timedelta(days=14)
 
 # Action types that actually write to the calendar. find_free_time and
 # query_schedule only ever read it, so a validator "ok" for those means
@@ -43,20 +43,6 @@ async def _authenticate(access_token: str) -> dict:
     if not access_token:
         raise ValueError("Missing access_token in handshake.")
     return await verify_session(access_token)
-
-
-async def _fetch_calendar_context(calendar: GoogleCalendarClient) -> tuple[dict, set[str]]:
-    """The server resolves calendar context itself, from the user's real
-    Google Calendar, rather than trusting whatever the client claims, since
-    calendar context beats prompting.
-    """
-    now = datetime.now(timezone.utc)
-    events = await asyncio.to_thread(
-        calendar.list_events, now - _CONTEXT_WINDOW_PAST, now + _CONTEXT_WINDOW_FUTURE
-    )
-    calendar_context = {"now": now.isoformat(), "events": events}
-    existing_event_ids = {event["id"] for event in events}
-    return calendar_context, existing_event_ids
 
 
 async def _apply_validated(calendar: GoogleCalendarClient, validated: list[ValidatedAction]) -> list[dict]:
@@ -109,7 +95,7 @@ async def voice_session(ws: WebSocket) -> None:
     try:
         user = await _authenticate(handshake.get("access_token", ""))
         calendar = await GoogleCalendarClient.for_user(user["id"])
-        calendar_context, existing_event_ids = await _fetch_calendar_context(calendar)
+        calendar_context, existing_event_ids = await fetch_calendar_context(calendar)
     except (ValueError, NoLinkedGoogleAccount) as exc:
         await ws.send_json({"type": "error", "message": str(exc)})
         await ws.close()
@@ -148,10 +134,19 @@ async def voice_session(ws: WebSocket) -> None:
         await ws.close()
         return
 
-    intent_result = await _intent_parser.parse(transcript, calendar_context)
-    validated = _validator.validate_all(intent_result.actions, existing_event_ids)
-    results = await _apply_validated(calendar, validated)
-    reply = _final_reply(intent_result.reply, results)
+    try:
+        intent_result = await _intent_parser.parse(transcript, calendar_context)
+        validated = _validator.validate_all(intent_result.actions, existing_event_ids)
+        results = await _apply_validated(calendar, validated)
+        reply = _final_reply(intent_result.reply, results)
+    except Exception:
+        # Anything unexpected here (a malformed model response, a transient
+        # API error) must become a clean message, not a dropped connection —
+        # the alternative is a session that silently does nothing.
+        logger.exception("Voice session failed while resolving %r", transcript)
+        await ws.send_json({"type": "error", "message": "Something went wrong understanding that. Try again?"})
+        await ws.close()
+        return
 
     await ws.send_json(
         {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
