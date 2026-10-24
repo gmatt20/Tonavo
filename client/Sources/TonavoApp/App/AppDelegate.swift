@@ -154,12 +154,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ message: ActionsMessage) {
+        let failed = message.actions.contains { $0.status == "failed" || $0.status == "rejected" }
         let needsConfirmation = message.actions.contains { $0.status == "needs_confirmation" }
-        let rejected = message.actions.contains { $0.status == "rejected" }
+        let applied = message.actions.contains { $0.status == "applied" }
 
         let summary: String
         let isError: Bool
-        if rejected {
+        if failed {
             summary = "Couldn't apply one or more actions."
             isError = true
         } else if needsConfirmation {
@@ -170,7 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isError = false
         }
 
-        overlay.model.state = isError ? .error(summary) : .result(summary: summary, undoable: !needsConfirmation)
+        let undoable = applied && !needsConfirmation && !failed
+        overlay.model.state = isError ? .error(summary) : .result(summary: summary, undoable: undoable)
         appState.history.insert(
             HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
             at: 0

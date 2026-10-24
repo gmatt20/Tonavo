@@ -11,7 +11,7 @@ from app.routes.auth import router as auth_router
 from app.routes.speak import router as speak_router
 from app.schemas.actions import ActionType
 from app.stt.deepgram import DeepgramTranscriber
-from app.validator import ActionValidator, ValidationStatus
+from app.validator import ActionValidator, ValidatedAction, ValidationStatus
 
 app = FastAPI(title="Tonavo server")
 app.include_router(auth_router)
@@ -45,13 +45,11 @@ async def _authenticate(access_token: str) -> dict:
     return await verify_session(access_token)
 
 
-async def _fetch_calendar_context(user_id: str) -> tuple[dict, set[str]]:
+async def _fetch_calendar_context(calendar: GoogleCalendarClient) -> tuple[dict, set[str]]:
     """The server resolves calendar context itself, from the user's real
     Google Calendar, rather than trusting whatever the client claims, since
-    calendar context beats prompting. Raises NoLinkedGoogleAccount
-    if the user hasn't completed Google sign-in yet.
+    calendar context beats prompting.
     """
-    calendar = await GoogleCalendarClient.for_user(user_id)
     now = datetime.now(timezone.utc)
     events = await asyncio.to_thread(
         calendar.list_events, now - _CONTEXT_WINDOW_PAST, now + _CONTEXT_WINDOW_FUTURE
@@ -59,6 +57,26 @@ async def _fetch_calendar_context(user_id: str) -> tuple[dict, set[str]]:
     calendar_context = {"now": now.isoformat(), "events": events}
     existing_event_ids = {event["id"] for event in events}
     return calendar_context, existing_event_ids
+
+
+async def _apply_validated(calendar: GoogleCalendarClient, validated: list[ValidatedAction]) -> list[dict]:
+    """Writes every action the validator marked "ok" to the real calendar.
+    needs_confirmation/rejected actions are left untouched — they need a
+    confirmation round-trip with the user that doesn't exist yet.
+    """
+    results = []
+    for v in validated:
+        result = v.model_dump(mode="json")
+        if v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS:
+            try:
+                applied = await asyncio.to_thread(calendar.apply, v.action)
+                result["status"] = "applied"
+                result["undo"] = applied["undo"]
+            except HttpError as exc:
+                result["status"] = "failed"
+                result["reason"] = f"Google Calendar error: {exc.reason}"
+        results.append(result)
+    return results
 
 
 @app.websocket("/ws/voice")
@@ -76,7 +94,8 @@ async def voice_session(ws: WebSocket) -> None:
 
     try:
         user = await _authenticate(handshake.get("access_token", ""))
-        calendar_context, existing_event_ids = await _fetch_calendar_context(user["id"])
+        calendar = await GoogleCalendarClient.for_user(user["id"])
+        calendar_context, existing_event_ids = await _fetch_calendar_context(calendar)
     except (ValueError, NoLinkedGoogleAccount) as exc:
         await ws.send_json({"type": "error", "message": str(exc)})
         await ws.close()
@@ -117,12 +136,7 @@ async def voice_session(ws: WebSocket) -> None:
 
     intent_result = await _intent_parser.parse(transcript, calendar_context)
     validated = _validator.validate_all(intent_result.actions, existing_event_ids)
+    results = await _apply_validated(calendar, validated)
 
-    await ws.send_json(
-        {
-            "type": "actions",
-            "transcript": transcript,
-            "actions": [v.model_dump(mode="json") for v in validated],
-        }
-    )
+    await ws.send_json({"type": "actions", "transcript": transcript, "actions": results})
     await ws.close()

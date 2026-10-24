@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -6,7 +7,12 @@ from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.main import _authenticate, _fetch_calendar_context, app
+from app.main import _apply_validated, _authenticate, _fetch_calendar_context, app
+from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent
+from app.validator import ValidatedAction, ValidationStatus
+
+NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
+LATER = datetime(2026, 11, 1, 16, 0, tzinfo=timezone.utc)
 
 
 async def test_authenticate_rejects_missing_token():
@@ -24,25 +30,53 @@ async def test_authenticate_returns_the_verified_user(mock_verify):
     mock_verify.assert_awaited_once_with("good-token")
 
 
-@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
-async def test_fetch_calendar_context_propagates_unlinked_account(mock_for_user):
-    mock_for_user.side_effect = NoLinkedGoogleAccount("no account")
+async def test_fetch_calendar_context_builds_context_from_real_events():
+    calendar = MagicMock()
+    calendar.list_events.return_value = [{"id": "evt_1"}, {"id": "evt_2"}]
 
-    with pytest.raises(NoLinkedGoogleAccount):
-        await _fetch_calendar_context("user_1")
-
-
-@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
-async def test_fetch_calendar_context_builds_context_from_real_events(mock_for_user):
-    calendar = mock_for_user.return_value
-    # list_events is a sync method (run via asyncio.to_thread), not async —
-    # AsyncMock.return_value otherwise auto-creates async child attributes.
-    calendar.list_events = MagicMock(return_value=[{"id": "evt_1"}, {"id": "evt_2"}])
-
-    calendar_context, existing_event_ids = await _fetch_calendar_context("user_1")
+    calendar_context, existing_event_ids = await _fetch_calendar_context(calendar)
 
     assert "events" in calendar_context and "now" in calendar_context
     assert existing_event_ids == {"evt_1", "evt_2"}
+
+
+async def test_apply_validated_applies_ok_write_actions_and_returns_undo():
+    calendar = MagicMock()
+    calendar.apply.return_value = {"undo": {"type": "delete_event", "event_id": "evt_new"}}
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
+    validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
+
+    results = await _apply_validated(calendar, validated)
+
+    calendar.apply.assert_called_once_with(action)
+    assert results[0]["status"] == "applied"
+    assert results[0]["undo"] == {"type": "delete_event", "event_id": "evt_new"}
+
+
+async def test_apply_validated_reports_a_failed_write_without_crashing():
+    calendar = MagicMock()
+    resp = SimpleNamespace(status=404, reason="Not Found")
+    calendar.apply.side_effect = HttpError(resp, b'{"error": {"message": "not found"}}')
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW, new_end=LATER)
+    validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
+
+    results = await _apply_validated(calendar, validated)
+
+    assert results[0]["status"] == "failed"
+    assert "not found" in results[0]["reason"]
+
+
+async def test_apply_validated_leaves_needs_confirmation_untouched():
+    calendar = MagicMock()
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW, new_end=LATER)
+    validated = [
+        ValidatedAction(action=action, status=ValidationStatus.NEEDS_CONFIRMATION, reason="Ambiguous.")
+    ]
+
+    results = await _apply_validated(calendar, validated)
+
+    calendar.apply.assert_not_called()
+    assert results[0]["status"] == "needs_confirmation"
 
 
 @patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
