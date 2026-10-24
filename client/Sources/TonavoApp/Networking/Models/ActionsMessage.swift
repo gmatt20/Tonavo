@@ -1,5 +1,14 @@
 import Foundation
 
+/// The date range the just-processed command was actually about — every
+/// action already carries resolved absolute times, so the server reports
+/// the span of them back here instead of the client re-deriving it from
+/// whichever action shapes happen to be in play.
+struct FocusWindowDTO: Decodable {
+    let start: Date
+    let end: Date
+}
+
 struct ActionsMessage: Decodable {
     let type: String
     let transcript: String
@@ -7,4 +16,12 @@ struct ActionsMessage: Decodable {
     /// Short spoken/display answer, grounded in the real calendar — what the
     /// model actually said, not a generic "Done".
     let reply: String
+    /// Absent when the command had nothing with a date attached (e.g. a
+    /// delete-only command, or one the model couldn't resolve into actions).
+    let focusWindow: FocusWindowDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case type, transcript, actions, reply
+        case focusWindow = "focus_window"
+    }
 }

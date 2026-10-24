@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+from datetime import datetime
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from googleapiclient.errors import HttpError
@@ -11,8 +12,9 @@ from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAcc
 from app.intent.claude import ClaudeIntentParser
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
+from app.routes.calendar import router as calendar_router
 from app.routes.speak import router as speak_router
-from app.schemas.actions import ActionType
+from app.schemas.actions import Action, ActionType, BlockTime, CreateEvent, DeleteEvent, FindFreeTime, QuerySchedule, UpdateEvent
 from app.stt.deepgram import DeepgramTranscriber
 from app.tts.deepgram import DeepgramSpeaker
 from app.validator import ActionValidator, ValidatedAction, ValidationStatus
@@ -22,6 +24,7 @@ logger = logging.getLogger("tonavo")
 app = FastAPI(title="Tonavo server")
 app.include_router(actions_router)
 app.include_router(auth_router)
+app.include_router(calendar_router)
 app.include_router(speak_router)
 
 _intent_parser = ClaudeIntentParser()
@@ -80,6 +83,33 @@ def _final_reply(model_reply: str, results: list[dict]) -> str:
     if failure_reasons:
         return " ".join(dict.fromkeys(failure_reasons))
     return model_reply
+
+
+def _compute_focus_window(actions: list[Action]) -> tuple[datetime, datetime] | None:
+    """The date range this command was actually about, so the client can
+    show a calendar preview centered on it — every action already carries
+    resolved absolute times, so no new interpretation is needed here.
+    delete_event carries no date of its own (just an event_id) and is
+    skipped; previewing the calendar around an event you just deleted
+    isn't very useful anyway.
+    """
+    dates: list[datetime] = []
+    for action in actions:
+        match action:
+            case CreateEvent() | BlockTime():
+                dates += [action.event.start, action.event.end]
+            case UpdateEvent():
+                if action.new_start is not None:
+                    dates.append(action.new_start)
+                if action.new_end is not None:
+                    dates.append(action.new_end)
+            case FindFreeTime() | QuerySchedule():
+                dates += [action.window_start, action.window_end]
+            case DeleteEvent():
+                pass
+    if not dates:
+        return None
+    return min(dates), max(dates)
 
 
 async def _synthesize_safely(text: str) -> bytes:
@@ -183,9 +213,12 @@ async def voice_session(ws: WebSocket) -> None:
                 speculative_audio.cancel()
             audio = await _synthesize_safely(reply)
 
-    await ws.send_json(
-        {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
-    )
+    actions_message: dict = {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
+    focus_window = _compute_focus_window(intent_result.actions)
+    if focus_window is not None:
+        actions_message["focus_window"] = {"start": focus_window[0].isoformat(), "end": focus_window[1].isoformat()}
+
+    await ws.send_json(actions_message)
     if audio:
         await ws.send_json({"type": "speech", "audio_base64": base64.b64encode(audio).decode("ascii")})
     await ws.close()

@@ -48,7 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.cancelAndListenAgain() }
         }
         hotkey.start()
-        Task { await refreshSignInStatus() }
+        Task {
+            await refreshSignInStatus()
+            refreshTodaysPreview()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -106,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
                 }
                 await refreshSignInStatus()
+                refreshTodaysPreview()
             } catch {
                 overlay.model.state = .error("Google sign-in failed: \(error.localizedDescription)")
                 overlay.show()
@@ -205,6 +209,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // No speakIfEnabled call here: when speech was requested, the server
         // already synthesized it concurrently with applying the actions and
         // it arrives via onSpeech — asking again here would just repeat it.
+
+        if let focusWindow = message.focusWindow {
+            refreshCalendarPreview(start: focusWindow.start, end: focusWindow.end)
+        }
+    }
+
+    /// The Dashboard's calendar preview defaults to today until a command
+    /// gives it something more specific to focus on.
+    private func refreshTodaysPreview() {
+        let startOfDay = Calendar.current.startOfDay(for: Date())
+        let endOfDay = Calendar.current.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay
+        refreshCalendarPreview(start: startOfDay, end: endOfDay)
+    }
+
+    /// Updates the Dashboard's calendar preview to a specific window — the
+    /// day/week/range the last voice command was actually about.
+    private func refreshCalendarPreview(start: Date, end: Date) {
+        appState.focusWindowStart = start
+        appState.focusWindowEnd = end
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            self.appState.previewEvents = (try? await CalendarAPI.preview(
+                start: start, end: end, accessToken: accessToken
+            )) ?? []
+        }
     }
 
     /// Applies every action the server held back for confirmation, now that

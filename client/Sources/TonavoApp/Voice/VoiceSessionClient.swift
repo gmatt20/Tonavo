@@ -121,6 +121,7 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
               let kind = type["type"] as? String else { return false }
 
         let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601 // only ActionsMessage.focusWindow uses this; harmless elsewhere
         switch kind {
         case "transcript":
             if let msg = try? decoder.decode(TranscriptMessage.self, from: data) {

@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.main import _apply_validated, _authenticate, _final_reply, _synthesize_safely, app
-from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent
+from app.main import _apply_validated, _authenticate, _compute_focus_window, _final_reply, _synthesize_safely, app
+from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, QuerySchedule, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
@@ -102,6 +102,35 @@ async def test_synthesize_safely_returns_the_audio_on_success():
     with patch("app.main._speaker.synthesize", new_callable=AsyncMock) as mock_synthesize:
         mock_synthesize.return_value = b"mp3-bytes"
         assert await _synthesize_safely("Done.") == b"mp3-bytes"
+
+
+def test_compute_focus_window_spans_a_create_events_start_and_end():
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
+    assert _compute_focus_window([action]) == (NOW, LATER)
+
+
+def test_compute_focus_window_uses_query_schedule_window():
+    action = QuerySchedule(confidence=0.9, window_start=NOW, window_end=LATER)
+    assert _compute_focus_window([action]) == (NOW, LATER)
+
+
+def test_compute_focus_window_spans_multiple_actions():
+    earlier = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+    later_still = datetime(2026, 11, 1, 20, 0, tzinfo=timezone.utc)
+    actions = [
+        CreateEvent(confidence=0.9, event=EventDetails(title="A", start=earlier, end=NOW)),
+        CreateEvent(confidence=0.9, event=EventDetails(title="B", start=LATER, end=later_still)),
+    ]
+    assert _compute_focus_window(actions) == (earlier, later_still)
+
+
+def test_compute_focus_window_ignores_delete_events_with_no_dates():
+    assert _compute_focus_window([DeleteEvent(confidence=0.9, event_id="evt_1")]) is None
+
+
+def test_compute_focus_window_uses_only_the_fields_set_on_an_update():
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", color_id="5")
+    assert _compute_focus_window([action]) is None
 
 
 @patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)

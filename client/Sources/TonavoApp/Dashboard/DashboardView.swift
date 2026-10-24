@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The app's home window: sign-in status and a running log of what voice
-/// commands did. Deliberately not a calendar UI — Google Calendar already
-/// solves that; this is just visibility into what Tonavo itself has done.
+/// The app's home window: sign-in status, a running log of what voice
+/// commands did, and a preview of whatever the last command was actually
+/// about. Not a full calendar UI — Google Calendar already solves that —
+/// just enough to see, at a glance, what Tonavo is looking at while it
+/// works, instead of having to trust it blind.
 ///
 /// Design direction, after Reflect/Framer/Lotus/Slush/Lucid/Norrøna: one
 /// genuinely large, alive hero statement, then exactly one job per screen
@@ -18,6 +20,7 @@ struct DashboardView: View {
             hero
 
             if appState.isSignedIn {
+                calendarPreview
                 settingsRow
                 historyJournal
             } else {
@@ -80,7 +83,59 @@ struct DashboardView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
     }
 
-    // MARK: - Signed in: settings + history
+    // MARK: - Signed in: calendar preview + settings + history
+
+    /// Whatever day/week/range the last voice command was actually about —
+    /// every action already carries resolved absolute times, so the server
+    /// reports that span back as `focus_window` and this just renders real
+    /// events for it. Defaults to today until a command gives it something
+    /// more specific to focus on.
+    private var calendarPreview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(focusWindowLabel)
+                .font(Theme.TypeScale.title)
+                .foregroundStyle(Theme.ink.opacity(0.7))
+
+            if appState.previewEvents.isEmpty {
+                Text("Nothing scheduled.")
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.ink.opacity(0.45))
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(appState.previewEvents.prefix(Self.maxPreviewEvents)) { event in
+                        CalendarEventRow(event: event)
+                    }
+                }
+                if appState.previewEvents.count > Self.maxPreviewEvents {
+                    Text("+\(appState.previewEvents.count - Self.maxPreviewEvents) more")
+                        .font(Theme.TypeScale.caption)
+                        .foregroundStyle(Theme.ink.opacity(0.4))
+                }
+            }
+        }
+    }
+
+    private static let maxPreviewEvents = 5
+
+    /// "Today," a weekday for a single other day, a month/day span within
+    /// one year, or a year span across years — whichever best matches how
+    /// wide the current focus window actually is.
+    private var focusWindowLabel: String {
+        let calendar = Calendar.current
+        let start = appState.focusWindowStart
+        let end = appState.focusWindowEnd
+
+        if end.timeIntervalSince(start) <= 86400 {
+            if calendar.isDateInToday(start) { return "Today" }
+            return start.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        }
+        if calendar.component(.year, from: start) == calendar.component(.year, from: end) {
+            return "\(start.formatted(.dateTime.month(.abbreviated).day()))"
+                + " – \(end.formatted(.dateTime.month(.abbreviated).day()))"
+        }
+        return "\(start.formatted(.dateTime.year())) – \(end.formatted(.dateTime.year()))"
+    }
 
     private var settingsRow: some View {
         HStack(spacing: 14) {
@@ -209,6 +264,36 @@ private struct BreathingGlyph: View {
                     isBreathing = true
                 }
             }
+    }
+}
+
+private struct CalendarEventRow: View {
+    let event: CalendarEventDTO
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(timeLabel)
+                .font(Theme.TypeScale.caption)
+                .foregroundStyle(Theme.ink.opacity(0.5))
+                .frame(width: 60, alignment: .leading)
+
+            Text(event.summary ?? "Untitled")
+                .font(Theme.TypeScale.body)
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timeLabel: String {
+        if event.start.isAllDay { return "All day" }
+        guard let date = event.start.resolvedDate else { return "" }
+        return date.formatted(date: .omitted, time: .shortened)
     }
 }
 
