@@ -158,20 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let needsConfirmation = message.actions.contains { $0.status == "needs_confirmation" }
         let applied = message.actions.contains { $0.status == "applied" }
 
-        let summary: String
-        let isError: Bool
-        if failed {
-            summary = "Couldn't apply one or more actions."
-            isError = true
-        } else if needsConfirmation {
-            summary = "Needs confirmation"
-            isError = false
-        } else {
-            summary = "Done"
-            isError = false
-        }
-
+        let summary = message.reply
+        let isError = failed
         let undoable = applied && !needsConfirmation && !failed
+
         overlay.model.state = isError ? .error(summary) : .result(summary: summary, undoable: undoable)
         appState.history.insert(
             HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),

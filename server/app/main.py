@@ -79,6 +79,20 @@ async def _apply_validated(calendar: GoogleCalendarClient, validated: list[Valid
     return results
 
 
+def _final_reply(model_reply: str, results: list[dict]) -> str:
+    """The model's reply is grounded in calendar context fetched before the
+    command ran, so it can't know about a rejected or failed write — those
+    only surface once the real calendar is touched. Surface those reasons
+    instead of letting the model's reply claim something that didn't happen.
+    """
+    failure_reasons = [
+        r["reason"] for r in results if r["status"] in ("rejected", "failed") and r.get("reason")
+    ]
+    if failure_reasons:
+        return " ".join(dict.fromkeys(failure_reasons))
+    return model_reply
+
+
 @app.websocket("/ws/voice")
 async def voice_session(ws: WebSocket) -> None:
     """One push-to-talk session: the client authenticates, the server fetches
@@ -137,6 +151,9 @@ async def voice_session(ws: WebSocket) -> None:
     intent_result = await _intent_parser.parse(transcript, calendar_context)
     validated = _validator.validate_all(intent_result.actions, existing_event_ids)
     results = await _apply_validated(calendar, validated)
+    reply = _final_reply(intent_result.reply, results)
 
-    await ws.send_json({"type": "actions", "transcript": transcript, "actions": results})
+    await ws.send_json(
+        {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
+    )
     await ws.close()

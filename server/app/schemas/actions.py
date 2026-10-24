@@ -110,3 +110,4 @@ Action = Annotated[
 class IntentResult(BaseModel):
     transcript: str
     actions: list[Action]
+    reply: str

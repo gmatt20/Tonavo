@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.main import _apply_validated, _authenticate, _fetch_calendar_context, app
+from app.main import _apply_validated, _authenticate, _fetch_calendar_context, _final_reply, app
 from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
@@ -77,6 +77,29 @@ async def test_apply_validated_leaves_needs_confirmation_untouched():
 
     calendar.apply.assert_not_called()
     assert results[0]["status"] == "needs_confirmation"
+
+
+def test_final_reply_trusts_the_model_when_nothing_failed():
+    results = [{"status": "applied"}, {"status": "ok"}]
+    assert _final_reply("You have nothing on your calendar today.", results) == (
+        "You have nothing on your calendar today."
+    )
+
+
+def test_final_reply_overrides_with_the_real_failure_reason():
+    results = [
+        {"status": "applied"},
+        {"status": "rejected", "reason": "Event evt_9 not found on the calendar."},
+    ]
+    assert _final_reply("Done!", results) == "Event evt_9 not found on the calendar."
+
+
+def test_final_reply_dedupes_repeated_failure_reasons():
+    results = [
+        {"status": "rejected", "reason": "Not found."},
+        {"status": "failed", "reason": "Not found."},
+    ]
+    assert _final_reply("Done!", results) == "Not found."
 
 
 @patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)

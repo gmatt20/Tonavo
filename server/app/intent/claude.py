@@ -6,9 +6,11 @@ from anthropic import AsyncAnthropic
 from app.config import settings
 from app.intent.base import IntentParser
 from app.schemas.actions import Action, IntentResult
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-_SYSTEM_PROMPT = """You convert a spoken calendar command into structured actions.
+_SYSTEM_PROMPT = """You convert a spoken calendar command into structured actions and a
+spoken reply, using the real calendar context you're given below as your only source
+of truth about the user's schedule — never guess at what's on it.
 
 Rules:
 - Only emit actions from the submit_actions tool's schema. Never invent new action types.
@@ -28,10 +30,17 @@ Rules:
 - For a command that refers to several events at once (e.g. "cancel all my standups
   today", "move my 1:1s to 3pm"), emit one action per matching event from the
   calendar context — do not invent a single bulk action.
+- Always fill "reply": one or two short, natural spoken sentences answering the user
+  directly. For a question (find_free_time, query_schedule, or anything with no
+  actions), actually answer it by name from the calendar context — e.g. list the
+  real events and times, or say plainly that nothing's scheduled. For a change,
+  confirm in plain language what you're doing. Never reply with just "Done" or
+  nothing to say.
 """
 
 class _ActionsInput(BaseModel):
     actions: list[Action]
+    reply: str = Field(description="Short, natural spoken reply to the user, grounded in the real calendar context.")
 
 
 _TOOL = {
@@ -66,4 +75,4 @@ class ClaudeIntentParser(IntentParser):
 
         tool_use = next(b for b in response.content if b.type == "tool_use")
         parsed = _ActionsInput.model_validate(tool_use.input)
-        return IntentResult(transcript=transcript, actions=parsed.actions)
+        return IntentResult(transcript=transcript, actions=parsed.actions, reply=parsed.reply)

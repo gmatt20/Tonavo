@@ -23,12 +23,6 @@ struct OverlayView: View {
                         .lineLimit(2)
                         .transition(.opacity)
                 }
-
-                if case .result(_, let undoable) = model.state, !undoable {
-                    Text("Say it again more specifically, or try a different phrasing.")
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(Theme.ink.opacity(0.55))
-                }
             }
 
             Spacer(minLength: 0)
