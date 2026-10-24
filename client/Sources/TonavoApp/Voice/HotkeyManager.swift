@@ -3,15 +3,18 @@ import AppKit
 /// Global push-to-talk gesture on Right Option:
 /// - idle: double-press to start listening.
 /// - listening: a single press stops and sends what was said.
-/// - working (server processing the just-sent command): a single press
-///   cancels that request and immediately starts listening again — "never
-///   mind, let me try that again," not "close this." Nothing else
-///   meaningful happens on a press here, so this needs no disambiguation.
-/// - showing a finished result: a single press resumes talking ("speak
-///   again," reusing the same overlay); a double press exits/dismisses it.
-///   This one needs real disambiguation — a lone press can't fire
-///   immediately, since a second one arriving just after it should upgrade
-///   it to "exit" instead. See `handlePressWhileShowingResult`.
+/// - working (processing) or showing a finished result: a single press
+///   continues the exchange (cancel-and-restart while working, "speak
+///   again" once a result is shown); a double press exits/dismisses the
+///   overlay outright, from either state.
+///
+///   These two states share one disambiguation path on purpose. A lone
+///   press can't act immediately — it has to wait out the window in case a
+///   second press arrives to upgrade it to "exit" instead — and a reply
+///   can flip from working to result mid-gesture, so a double-press-to-exit
+///   where the first tap happens to land during working must behave
+///   exactly like one that lands during result, or "press twice to close"
+///   becomes a race that only sometimes works. See `handleContinuablePress`.
 ///
 /// Requires Input Monitoring permission (System Settings -> Privacy &
 /// Security -> Input Monitoring) since this is a global key monitor.
@@ -26,9 +29,11 @@ final class HotkeyManager {
     var onRecordingStart: (() -> Void)?
     var onRecordingStop: (() -> Void)?
     var onDismiss: (() -> Void)?
-    /// Fired by a press while the server is still processing the last
-    /// command — cancel it and start fresh, distinct from `onDismiss`
-    /// (which closes the overlay rather than reopening the mic).
+    /// Fired once a press resolves to "continue" while the server was still
+    /// processing the last command — cancel it and start fresh, distinct
+    /// from `onDismiss` (which closes the overlay rather than reopening
+    /// the mic) and from `onRecordingStart` (the other "continue" outcome,
+    /// used once a result is already showing).
     var onCancelAndRestart: (() -> Void)?
     /// Asked on every lone press while idle: is the overlay currently
     /// showing a finished result/error that a press should act on instead
@@ -36,15 +41,21 @@ final class HotkeyManager {
     /// overlay state, since this manager only knows about key events.
     var isShowingResult: (() -> Bool)?
     /// Asked on every lone press while idle: is the server still processing
-    /// a just-sent command? A press here cancels it and restarts.
+    /// a just-sent command? Treated the same as `isShowingResult` for
+    /// double-press purposes — see the type-level doc comment.
     var isWorking: (() -> Bool)?
 
     private let pushToTalkKeyCode: UInt16 = 0x3D // Right Option
     private let doublePressWindow: TimeInterval = 0.4
+    /// The window for the *second* press of "press again to close" — kept
+    /// separate from, and longer than, `doublePressWindow`. Starting fresh
+    /// is a quick reflexive double-tap; deciding to close mid-conversation
+    /// isn't, and 0.4s was too tight to land deliberately.
+    private let continueWindow: TimeInterval = 1.4
 
     private var isRecording = false
     private var lastPressAt: Date?
-    private var pendingSpeakAgain: Task<Void, Never>?
+    private var pendingContinue: Task<Void, Never>?
     private var globalMonitor: Any?
     private var localMonitor: Any?
 
@@ -66,8 +77,8 @@ final class HotkeyManager {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         globalMonitor = nil
         localMonitor = nil
-        pendingSpeakAgain?.cancel()
-        pendingSpeakAgain = nil
+        pendingContinue?.cancel()
+        pendingContinue = nil
     }
 
     private func handle(_ event: NSEvent) {
@@ -83,21 +94,9 @@ final class HotkeyManager {
             return
         }
 
-        if isShowingResult?() == true {
-            handlePressWhileShowingResult()
-            return
-        }
-
-        if isWorking?() == true {
-            // Mirrors the idle double-press branch below: onCancelAndRestart
-            // starts a fresh recording under the hood, so isRecording must
-            // flip true here too. Otherwise the next press doesn't register
-            // as "stop this recording" — it falls through to idle logic and
-            // can fire a second onRecordingStart without ever stopping the
-            // first, which crashes AVAudioEngine (two taps on one input).
-            isRecording = true
-            lastPressAt = nil
-            onCancelAndRestart?()
+        let wasWorking = isWorking?() == true
+        if wasWorking || isShowingResult?() == true {
+            handleContinuablePress(wasWorking: wasWorking)
             return
         }
 
@@ -111,28 +110,33 @@ final class HotkeyManager {
         }
     }
 
-    /// With a finished result on screen, a single press should resume
-    /// talking and a double press should dismiss — the opposite weighting
-    /// from starting fresh. So a lone press can't act immediately: it waits
-    /// out the window in case a second press arrives to upgrade it to a
-    /// dismiss instead.
-    private func handlePressWhileShowingResult() {
-        if pendingSpeakAgain != nil {
-            // Second press within the window: cancel the pending "speak
-            // again" and exit instead.
-            pendingSpeakAgain?.cancel()
-            pendingSpeakAgain = nil
+    /// While working or showing a result, a single press should continue
+    /// the exchange and a double press should dismiss — the opposite
+    /// weighting from starting fresh. So a lone press can't act
+    /// immediately: it waits out the window in case a second press arrives
+    /// to upgrade it to a dismiss instead. `wasWorking` picks which
+    /// "continue" action fires if no second press shows up.
+    private func handleContinuablePress(wasWorking: Bool) {
+        if pendingContinue != nil {
+            // Second press within the window: cancel the pending continue
+            // action and exit instead.
+            pendingContinue?.cancel()
+            pendingContinue = nil
             onDismiss?()
             return
         }
 
-        pendingSpeakAgain = Task { [weak self] in
+        pendingContinue = Task { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(nanoseconds: UInt64(self.doublePressWindow * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(self.continueWindow * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            self.pendingSpeakAgain = nil
+            self.pendingContinue = nil
             self.isRecording = true
-            self.onRecordingStart?()
+            if wasWorking {
+                self.onCancelAndRestart?()
+            } else {
+                self.onRecordingStart?()
+            }
         }
     }
 }
