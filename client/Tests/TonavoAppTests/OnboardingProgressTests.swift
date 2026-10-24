@@ -57,6 +57,11 @@ struct OnboardingProgressTests {
             #expect(progress.presentedStep == .timeZone)
             progress.finishTimeZone()
             #expect(progress.step == .microphone)
+            #expect(progress.presentedStep == .microphone)
+            progress.finishMicrophone()
+            #expect(OnboardingProgress(defaults: defaults).presentedStep == .inputMonitoring)
+            progress.finishHotkeyAccess()
+            #expect(progress.step == .shortcut)
             #expect(progress.presentedStep == nil) // next incremental screen is pending
         }
     }

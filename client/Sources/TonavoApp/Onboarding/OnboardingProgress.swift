@@ -56,6 +56,24 @@ final class OnboardingProgress: ObservableObject {
         presentedStep = Self.screen(for: step)
     }
 
+    func showTimeZone() {
+        presentedStep = .timeZone
+    }
+
+    func showMicrophone() {
+        presentedStep = .microphone
+    }
+
+    func finishMicrophone() {
+        if step == .microphone { save(.inputMonitoring) }
+        presentedStep = Self.screen(for: step)
+    }
+
+    func finishHotkeyAccess() {
+        if step == .inputMonitoring { save(.shortcut) }
+        presentedStep = Self.screen(for: step)
+    }
+
     private func save(_ step: OnboardingStep) {
         self.step = step
         defaults.set(step.rawValue, forKey: Self.stepKey)
@@ -63,8 +81,8 @@ final class OnboardingProgress: ObservableObject {
 
     private static func screen(for step: OnboardingStep) -> OnboardingStep? {
         switch step {
-        case .welcome, .googleAccount, .timeZone: step
-        // The next incremental build adds microphone and hotkey permissions.
+        case .welcome, .googleAccount, .timeZone, .microphone, .inputMonitoring: step
+        // The next incremental build adds shortcut choice and the first conversation.
         // Keep the working dashboard available without marking setup complete.
         default: nil
         }

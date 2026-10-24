@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private var mainWindow: MainWindowController!
     private let onboarding = OnboardingProgress()
+    private let permissions = PermissionsModel(services: .live)
     private lazy var calendarConnection = CalendarConnectionModel(
         checkAccess: { [weak self] in
             guard let self else { throw CancellationError() }
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // existing users don't briefly see first-run setup on every launch.
         NSApp.setActivationPolicy(.regular)
         mainWindow = MainWindowController(
-            appState: appState, onboarding: onboarding, connection: calendarConnection,
+            appState: appState, onboarding: onboarding, connection: calendarConnection, permissions: permissions,
             onSignIn: { [weak self] in self?.signInWithGoogle() },
             accountActions: AccountSettingsActions(
                 signOut: { [weak self] in await self?.signOut() },
@@ -93,6 +94,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refreshTodaysPreview()
             refreshHistory()
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        permissions.refresh()
+        hotkey.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -242,6 +248,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginSession() async {
         guard !isChangingAccount else {
             hotkey.resetRecording()
+            return
+        }
+        // Setup shortcuts must not capture audio behind a permission screen.
+        guard onboarding.presentedStep == nil || onboarding.presentedStep == .firstConversation else {
+            hotkey.resetRecording()
+            return
+        }
+        permissions.refresh()
+        guard permissions.microphone == .authorized else {
+            hotkey.resetRecording()
+            dismissOverlay()
+            onboarding.showMicrophone()
+            mainWindow.show()
             return
         }
         conversation.activate()

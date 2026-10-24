@@ -6,6 +6,7 @@ struct MainAppView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var onboarding: OnboardingProgress
     @ObservedObject var connection: CalendarConnectionModel
+    @ObservedObject var permissions: PermissionsModel
     var onSignIn: () -> Void
     var accountActions: AccountSettingsActions
     var onUndoToggle: (UUID) -> Void
@@ -23,6 +24,12 @@ struct MainAppView: View {
                     .safeAreaPadding(.top, 24)
             case .timeZone:
                 OnboardingTimeZoneView(appState: appState, onBack: onboarding.showAccount, onContinue: onboarding.finishTimeZone)
+                    .safeAreaPadding(.top, 24)
+            case .microphone:
+                OnboardingMicrophoneView(permissions: permissions, onBack: onboarding.showTimeZone, onContinue: onboarding.finishMicrophone)
+                    .safeAreaPadding(.top, 24)
+            case .inputMonitoring:
+                OnboardingHotkeyAccessView(permissions: permissions, onBack: onboarding.showMicrophone, onContinue: onboarding.finishHotkeyAccess)
                     .safeAreaPadding(.top, 24)
             default:
                 DashboardView(

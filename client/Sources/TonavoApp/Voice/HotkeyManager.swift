@@ -19,8 +19,8 @@ import AppKit
 ///   "press twice to close" becomes a race that only sometimes works. See
 ///   `handleContinuablePress`.
 ///
-/// Requires Input Monitoring permission (System Settings -> Privacy &
-/// Security -> Input Monitoring) since this is a global key monitor.
+/// Uses Accessibility trust for the NSEvent global monitor. Only modifier
+/// changes are observed; no separate Input Monitoring request is made.
 ///
 /// Runs both a global and a local event monitor: `addGlobalMonitorForEvents`
 /// only ever fires for *other* apps — AppKit documents it as never
@@ -68,15 +68,18 @@ final class HotkeyManager {
     private var localMonitor: Any?
 
     func start() {
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            // Both monitor kinds always call their handler on the main
-            // thread; assumeIsolated reflects that without an async hop
-            // that would blur the double-press timing window.
-            MainActor.assumeIsolated { self?.handle(event) }
+        // Idempotent: returning from System Settings can install the missing
+        // global monitor while keeping the foreground shortcut alive.
+        if globalMonitor == nil {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                MainActor.assumeIsolated { self?.handle(event) }
+            }
         }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) }
-            return event // never swallowed: a modifier-flag change has nothing else listening for it
+        if localMonitor == nil {
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                MainActor.assumeIsolated { self?.handle(event) }
+                return event
+            }
         }
     }
 
