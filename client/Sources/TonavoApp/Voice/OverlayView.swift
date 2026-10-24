@@ -6,6 +6,7 @@ import SwiftUI
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     var onDismiss: () -> Void
+    var onConfirm: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -28,7 +29,11 @@ struct OverlayView: View {
 
             Spacer(minLength: 0)
 
-            if case .result(_, true) = model.state {
+            if !model.pendingConfirmations.isEmpty {
+                Button("Confirm", action: onConfirm)
+                    .buttonStyle(.glassProminent)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+            } else if case .result(_, true) = model.state {
                 Button("Undo") {}
                     .buttonStyle(.glass)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
@@ -69,7 +74,7 @@ struct OverlayView: View {
 }
 
 #Preview("Idle") {
-    OverlayView(model: { let m = OverlayModel(); m.state = .idle; return m }(), onDismiss: {})
+    OverlayView(model: { let m = OverlayModel(); m.state = .idle; return m }(), onDismiss: {}, onConfirm: {})
         .padding(40)
         .background(Theme.surface)
 }
@@ -82,7 +87,8 @@ struct OverlayView: View {
             m.transcript = "Move my 3pm to Thursday and block focus time Friday morning"
             return m
         }(),
-        onDismiss: {}
+        onDismiss: {},
+        onConfirm: {}
     )
     .padding(40)
     .background(Theme.surface)
@@ -96,7 +102,8 @@ struct OverlayView: View {
             m.transcript = "Move my 3pm to Thursday"
             return m
         }(),
-        onDismiss: {}
+        onDismiss: {},
+        onConfirm: {}
     )
     .padding(40)
     .background(Theme.surface)
@@ -106,11 +113,13 @@ struct OverlayView: View {
     OverlayView(
         model: {
             let m = OverlayModel()
-            m.state = .result(summary: "Needs confirmation", undoable: false)
+            m.state = .result(summary: "Delete \"Team sync\" at 3pm — go ahead?", undoable: false)
             m.transcript = "Cancel my meeting"
+            m.pendingConfirmations = [["type": .string("delete_event")]]
             return m
         }(),
-        onDismiss: {}
+        onDismiss: {},
+        onConfirm: {}
     )
     .padding(40)
     .background(Theme.surface)
@@ -123,7 +132,8 @@ struct OverlayView: View {
             m.state = .error("Couldn't reach the Tonavo server")
             return m
         }(),
-        onDismiss: {}
+        onDismiss: {},
+        onConfirm: {}
     )
     .padding(40)
     .background(Theme.surface)

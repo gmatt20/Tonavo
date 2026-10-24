@@ -10,12 +10,19 @@ final class OverlayWindowController {
     /// the window only knows how to hide itself; cancelling any in-flight
     /// session/audio/speech is the caller's job.
     var onDismissRequested: (() -> Void)?
+    /// Fired when the user taps Confirm on a pending destructive/ambiguous
+    /// action — actually applying it is the caller's job.
+    var onConfirmRequested: (() -> Void)?
     private var window: NSWindow?
 
     func show() {
         if window == nil {
             let hosting = NSHostingView(
-                rootView: OverlayView(model: model, onDismiss: { [weak self] in self?.onDismissRequested?() })
+                rootView: OverlayView(
+                    model: model,
+                    onDismiss: { [weak self] in self?.onDismissRequested?() },
+                    onConfirm: { [weak self] in self?.onConfirmRequested?() }
+                )
             )
             let panel = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 400, height: 96),

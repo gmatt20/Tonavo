@@ -29,13 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.overlay.model.isSpeaking = isSpeaking }
         }
         overlay.onDismissRequested = { [weak self] in self?.dismissOverlay() }
+        overlay.onConfirmRequested = { [weak self] in self?.confirmPendingActions() }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
         hotkey.onRecordingStop = { [weak self] in
             Task { @MainActor in self?.endSession() }
         }
-        hotkey.canDismiss = { [weak self] in
+        hotkey.isShowingResult = { [weak self] in
             switch self?.overlay.model.state {
             case .result, .error: true
             default: false
@@ -182,11 +183,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let undoable = applied && !needsConfirmation && !failed
 
         overlay.model.state = isError ? .error(summary) : .result(summary: summary, undoable: undoable)
+        overlay.model.pendingConfirmations = message.actions
+            .filter { $0.status == "needs_confirmation" }
+            .map(\.action)
         appState.history.insert(
             HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
             at: 0
         )
         speakIfEnabled(summary)
+    }
+
+    /// Applies every action the server held back for confirmation, now that
+    /// the user has explicitly approved them via the overlay's Confirm
+    /// button — see server/app/routes/actions.py's POST /actions/confirm.
+    private func confirmPendingActions() {
+        let actions = overlay.model.pendingConfirmations
+        guard !actions.isEmpty else { return }
+        overlay.model.pendingConfirmations = []
+
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+
+            var failures: [String] = []
+            for action in actions {
+                do {
+                    let result = try await ActionsAPI.confirm(action, accessToken: accessToken)
+                    if result.status != "applied", let reason = result.reason {
+                        failures.append(reason)
+                    }
+                } catch {
+                    failures.append("Couldn't reach the Tonavo server.")
+                }
+            }
+
+            let summary = failures.isEmpty ? "Done." : failures.joined(separator: " ")
+            self.overlay.model.state = failures.isEmpty ? .result(summary: summary, undoable: false) : .error(summary)
+            self.appState.history.insert(
+                HistoryEntry(transcript: "Confirmed", summary: summary, isError: !failures.isEmpty),
+                at: 0
+            )
+            self.speakIfEnabled(summary)
+        }
     }
 
     private func speakIfEnabled(_ text: String) {
@@ -211,5 +248,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.transcript = ""
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         overlay.model.isSpeaking = false
+        overlay.model.pendingConfirmations = []
     }
 }
