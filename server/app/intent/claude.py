@@ -36,6 +36,10 @@ Rules:
   real events and times, or say plainly that nothing's scheduled. For a change,
   confirm in plain language what you're doing. Never reply with just "Done" or
   nothing to say.
+- Talk like a sharp, casual person on the phone, not a productivity app. Never say
+  "I've successfully...", "As an AI...", "processed your request", or describe your
+  own process. Just say what's true, plainly — "You're free after 2" beats
+  "I have checked your calendar and found that you are available."
 """
 
 class _ActionsInput(BaseModel):

@@ -29,8 +29,11 @@ struct DashboardView: View {
         }
         .padding(.horizontal, Theme.Spacing.margin)
         .padding(.bottom, Theme.Spacing.margin)
-        .padding(.top, 56) // clears the traffic lights floating over a hidden title bar, with room to breathe
-        .frame(minWidth: 520, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, 56)  // clears the traffic lights floating over a hidden title bar, with room to breathe
+        .frame(
+            minWidth: 520, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity,
+            alignment: .topLeading
+        )
         .background(Theme.surface)
     }
 
@@ -42,13 +45,13 @@ struct DashboardView: View {
                 .frame(width: 56, height: 56)
                 .padding(16)
                 .glassEffect(.regular, in: Circle())
-                .accessibilityHidden(true) // decorative; the text beside it carries the meaning
+                .accessibilityHidden(true)  // decorative; the text beside it carries the meaning
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tonavo")
                     .font(Theme.TypeScale.display)
                     .foregroundStyle(Theme.ink)
-                Text("Your calendar, by voice.")
+                Text("The soul of your day, spoken aloud.")
                     .font(Theme.TypeScale.subtitle)
                     .foregroundStyle(Theme.ink.opacity(0.55))
             }
@@ -67,12 +70,14 @@ struct DashboardView: View {
             Text("Connect your calendar")
                 .font(Theme.TypeScale.title)
                 .foregroundStyle(Theme.ink)
-            Text("Tonavo needs access to Google Calendar to see what's on your schedule and make changes when you ask.")
-                .font(Theme.TypeScale.body)
-                .foregroundStyle(Theme.ink.opacity(0.6))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 360)
+            Text(
+                "Stop playing calendar Tetris. Connect Google Calendar, then just tell Tonavo what you need."
+            )
+            .font(Theme.TypeScale.body)
+            .foregroundStyle(Theme.ink.opacity(0.6))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 360)
             Button("Sign in with Google…", action: onSignIn)
                 .buttonStyle(.glassProminent)
                 .padding(.top, 4)
@@ -123,7 +128,8 @@ struct DashboardView: View {
     private var previewDays: [CalendarPreviewDay] {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: appState.focusWindowStart)
-        let end = max(appState.focusWindowEnd, calendar.date(byAdding: .day, value: 1, to: start) ?? start)
+        let end = max(
+            appState.focusWindowEnd, calendar.date(byAdding: .day, value: 1, to: start) ?? start)
 
         var days: [CalendarPreviewDay] = []
         var cursor = start
@@ -187,7 +193,7 @@ struct DashboardView: View {
     private var historyJournal: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
-                Text("Recent commands")
+                Text("Recent conversations")
                     .font(Theme.TypeScale.title)
                     .foregroundStyle(Theme.ink.opacity(0.7))
                 Spacer(minLength: 0)
@@ -236,7 +242,9 @@ struct DashboardView: View {
     /// — a journal of what Tonavo has done, not just a flat log.
     private var historyGroups: [(label: String, entries: [HistoryEntry])] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: appState.history) { calendar.startOfDay(for: $0.timestamp) }
+        let grouped = Dictionary(grouping: appState.history) {
+            calendar.startOfDay(for: $0.timestamp)
+        }
         return grouped.keys.sorted(by: >).map { day in
             let label: String
             if calendar.isDateInToday(day) {
@@ -261,7 +269,7 @@ struct DashboardView: View {
             Text("Nothing here yet")
                 .font(Theme.TypeScale.body.weight(.medium))
                 .foregroundStyle(Theme.ink.opacity(0.75))
-            Text("Double-press Right Option anywhere to ask Tonavo something.")
+            Text("Double-press Right Option anywhere and just tell Tonavo what you need.")
                 .font(Theme.TypeScale.caption)
                 .foregroundStyle(Theme.ink.opacity(0.45))
                 .multilineTextAlignment(.center)
@@ -414,9 +422,12 @@ private struct CalendarDayGroups: View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(days.filter { !$0.events.isEmpty }) { day in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(day.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
-                        .font(Theme.TypeScale.caption.weight(.semibold))
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                    Text(
+                        day.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+                            .uppercased()
+                    )
+                    .font(Theme.TypeScale.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink.opacity(0.4))
                     ForEach(day.events) { event in
                         CalendarChip(event: event)
                     }
@@ -447,7 +458,8 @@ private struct HistoryRow: View {
                     .foregroundStyle(Theme.ink)
                 Text(entry.summary)
                     .font(Theme.TypeScale.caption)
-                    .foregroundStyle(entry.isError ? Color.red.opacity(0.8) : Theme.ink.opacity(0.55))
+                    .foregroundStyle(
+                        entry.isError ? Color.red.opacity(0.8) : Theme.ink.opacity(0.55))
             }
 
             Spacer(minLength: 0)
@@ -479,16 +491,27 @@ private struct HistoryRow: View {
     let calendar = Calendar.current
     let today = calendar.startOfDay(for: Date())
     func time(_ dayOffset: Int, _ hour: Int) -> String {
-        let date = calendar.date(byAdding: .hour, value: hour, to: calendar.date(byAdding: .day, value: dayOffset, to: today)!)!
+        let date = calendar.date(
+            byAdding: .hour, value: hour,
+            to: calendar.date(byAdding: .day, value: dayOffset, to: today)!)!
         return ISO8601DateFormatter().string(from: date)
     }
     state.focusWindowStart = today
     state.focusWindowEnd = calendar.date(byAdding: .day, value: 7, to: today)!
     state.previewEvents = [
-        CalendarEventDTO(id: "1", summary: "Run", start: .init(dateTime: time(1, 6), date: nil), end: .init(dateTime: time(1, 7), date: nil)),
-        CalendarEventDTO(id: "2", summary: "Programming Styles Class", start: .init(dateTime: time(2, 16), date: nil), end: .init(dateTime: time(2, 19), date: nil)),
-        CalendarEventDTO(id: "3", summary: "Run", start: .init(dateTime: time(3, 6), date: nil), end: .init(dateTime: time(3, 7), date: nil)),
-        CalendarEventDTO(id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil), end: .init(dateTime: time(5, 7), date: nil)),
+        CalendarEventDTO(
+            id: "1", summary: "Run", start: .init(dateTime: time(1, 6), date: nil),
+            end: .init(dateTime: time(1, 7), date: nil)),
+        CalendarEventDTO(
+            id: "2", summary: "Programming Styles Class",
+            start: .init(dateTime: time(2, 16), date: nil),
+            end: .init(dateTime: time(2, 19), date: nil)),
+        CalendarEventDTO(
+            id: "3", summary: "Run", start: .init(dateTime: time(3, 6), date: nil),
+            end: .init(dateTime: time(3, 7), date: nil)),
+        CalendarEventDTO(
+            id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil),
+            end: .init(dateTime: time(5, 7), date: nil)),
     ]
     return DashboardView(appState: state, onSignIn: {})
 }
@@ -498,8 +521,11 @@ private struct HistoryRow: View {
     state.isSignedIn = true
     state.history = [
         HistoryEntry(transcript: "Move my 3pm to Thursday", summary: "Done", isError: false),
-        HistoryEntry(transcript: "Cancel my meeting", summary: "Needs confirmation", isError: false),
-        HistoryEntry(transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true),
+        HistoryEntry(
+            transcript: "Cancel my meeting", summary: "Needs confirmation", isError: false),
+        HistoryEntry(
+            transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true
+        ),
     ]
     return DashboardView(appState: state, onSignIn: {})
 }
