@@ -31,6 +31,13 @@ final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
         startMetering(newPlayer)
     }
 
+    /// Cuts a reply off mid-sentence (e.g. the user dismissed the overlay).
+    /// The metering loop notices `isPlaying` go false on its next tick and
+    /// resets levels/isSpeaking itself, so there's nothing else to clean up.
+    func stop() {
+        player?.stop()
+    }
+
     /// Samples the player's real metering every ~50ms into a short rolling
     /// window — one slot per waveform bar — so the bars show a trailing
     /// slice of the actual reply audio rather than all mirroring one number.

@@ -28,12 +28,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speechOutput.onSpeakingChanged = { [weak self] isSpeaking in
             Task { @MainActor in self?.overlay.model.isSpeaking = isSpeaking }
         }
+        overlay.onDismissRequested = { [weak self] in self?.dismissOverlay() }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
         hotkey.onRecordingStop = { [weak self] in
             Task { @MainActor in self?.endSession() }
         }
+        hotkey.canDismiss = { [weak self] in
+            switch self?.overlay.model.state {
+            case .result, .error: true
+            default: false
+            }
+        }
+        hotkey.onDismiss = { [weak self] in self?.dismissOverlay() }
         hotkey.start()
         Task { await refreshSignInStatus() }
     }
@@ -187,5 +195,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
             await self.speechOutput.speak(text, accessToken: accessToken)
         }
+    }
+
+    /// Clears the overlay and cancels whatever it was showing — an
+    /// in-flight session, mic capture, or a reply still playing — so
+    /// dismissing never leaves any of those running invisibly in the
+    /// background.
+    private func dismissOverlay() {
+        audio.stop()
+        session?.cancel()
+        session = nil
+        speechOutput.stop()
+        overlay.hide()
+        overlay.model.state = .idle
+        overlay.model.transcript = ""
+        overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
+        overlay.model.isSpeaking = false
     }
 }

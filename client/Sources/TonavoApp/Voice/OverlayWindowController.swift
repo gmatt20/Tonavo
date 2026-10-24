@@ -6,11 +6,17 @@ import SwiftUI
 @MainActor
 final class OverlayWindowController {
     let model = OverlayModel()
+    /// Fired when the user dismisses the overlay from its own close button —
+    /// the window only knows how to hide itself; cancelling any in-flight
+    /// session/audio/speech is the caller's job.
+    var onDismissRequested: (() -> Void)?
     private var window: NSWindow?
 
     func show() {
         if window == nil {
-            let hosting = NSHostingView(rootView: OverlayView(model: model))
+            let hosting = NSHostingView(
+                rootView: OverlayView(model: model, onDismiss: { [weak self] in self?.onDismissRequested?() })
+            )
             let panel = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 400, height: 96),
                 styleMask: [.borderless],

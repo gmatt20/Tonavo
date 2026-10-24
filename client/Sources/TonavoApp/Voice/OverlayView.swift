@@ -5,6 +5,7 @@ import SwiftUI
 /// compact and quiet at idle, becomes the focal point while recording.
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
+    var onDismiss: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -32,12 +33,26 @@ struct OverlayView: View {
                     .buttonStyle(.glass)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
             }
+
+            closeButton
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
         .frame(width: 400, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.smooth(duration: 0.3), value: model.state)
+    }
+
+    private var closeButton: some View {
+        Button(action: onDismiss) {
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.ink.opacity(0.55))
+                .frame(width: 22, height: 22)
+                .background(Theme.ink.opacity(0.06), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss")
     }
 
     private var headline: String {
@@ -54,50 +69,62 @@ struct OverlayView: View {
 }
 
 #Preview("Idle") {
-    OverlayView(model: { let m = OverlayModel(); m.state = .idle; return m }())
+    OverlayView(model: { let m = OverlayModel(); m.state = .idle; return m }(), onDismiss: {})
         .padding(40)
         .background(Theme.surface)
 }
 
 #Preview("Listening") {
-    OverlayView(model: {
-        let m = OverlayModel()
-        m.state = .listening
-        m.transcript = "Move my 3pm to Thursday and block focus time Friday morning"
-        return m
-    }())
+    OverlayView(
+        model: {
+            let m = OverlayModel()
+            m.state = .listening
+            m.transcript = "Move my 3pm to Thursday and block focus time Friday morning"
+            return m
+        }(),
+        onDismiss: {}
+    )
     .padding(40)
     .background(Theme.surface)
 }
 
 #Preview("Done") {
-    OverlayView(model: {
-        let m = OverlayModel()
-        m.state = .result(summary: "Done", undoable: true)
-        m.transcript = "Move my 3pm to Thursday"
-        return m
-    }())
+    OverlayView(
+        model: {
+            let m = OverlayModel()
+            m.state = .result(summary: "Done", undoable: true)
+            m.transcript = "Move my 3pm to Thursday"
+            return m
+        }(),
+        onDismiss: {}
+    )
     .padding(40)
     .background(Theme.surface)
 }
 
 #Preview("Needs confirmation") {
-    OverlayView(model: {
-        let m = OverlayModel()
-        m.state = .result(summary: "Needs confirmation", undoable: false)
-        m.transcript = "Cancel my meeting"
-        return m
-    }())
+    OverlayView(
+        model: {
+            let m = OverlayModel()
+            m.state = .result(summary: "Needs confirmation", undoable: false)
+            m.transcript = "Cancel my meeting"
+            return m
+        }(),
+        onDismiss: {}
+    )
     .padding(40)
     .background(Theme.surface)
 }
 
 #Preview("Error") {
-    OverlayView(model: {
-        let m = OverlayModel()
-        m.state = .error("Couldn't reach the Tonavo server")
-        return m
-    }())
+    OverlayView(
+        model: {
+            let m = OverlayModel()
+            m.state = .error("Couldn't reach the Tonavo server")
+            return m
+        }(),
+        onDismiss: {}
+    )
     .padding(40)
     .background(Theme.surface)
 }
