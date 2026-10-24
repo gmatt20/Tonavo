@@ -104,50 +104,11 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader("Timezone", systemImage: "globe")
 
-            VStack(alignment: .leading, spacing: 12) {
-                Toggle(isOn: autoDetectBinding) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Detect automatically")
-                            .font(Theme.TypeScale.body)
-                            .foregroundStyle(Theme.ink)
-                        Text("Currently \(TimeZone.current.identifier) — what the agent resolves \"Thursday\" and today's date against.")
-                            .font(Theme.TypeScale.caption)
-                            .foregroundStyle(Theme.ink.opacity(0.5))
-                    }
-                }
-                .toggleStyle(.switch)
-
-                if appState.timeZoneOverride != nil {
-                    Picker("", selection: timeZoneOverrideBinding) {
-                        ForEach(Self.sortedTimeZoneIdentifiers, id: \.self) { identifier in
-                            Text(identifier).tag(identifier)
-                        }
-                    }
-                    .labelsHidden()
-                }
-            }
-            .padding(Theme.Spacing.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+            TimeZonePreferencesView(appState: appState)
+                .padding(Theme.Spacing.cardPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
         }
-    }
-
-    private static let sortedTimeZoneIdentifiers = TimeZone.knownTimeZoneIdentifiers.sorted()
-
-    private var autoDetectBinding: Binding<Bool> {
-        Binding(
-            get: { appState.timeZoneOverride == nil },
-            set: { isAutomatic in
-                appState.timeZoneOverride = isAutomatic ? nil : TimeZone.current.identifier
-            }
-        )
-    }
-
-    private var timeZoneOverrideBinding: Binding<String> {
-        Binding(
-            get: { appState.timeZoneOverride ?? TimeZone.current.identifier },
-            set: { appState.timeZoneOverride = $0 }
-        )
     }
 
     // MARK: - Speak replies

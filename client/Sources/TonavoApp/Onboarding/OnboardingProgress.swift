@@ -1,34 +1,72 @@
 import Foundation
 
-/// Stores navigation progress only. Authentication, permissions, and the first
-/// successful conversation must be checked against their real services.
+/// Navigation progress is persisted independently from live service access.
+/// presentedStep is transient, allowing Welcome to be replayed without
+/// resetting completed setup or opening a second application window.
 @MainActor
-final class OnboardingProgress {
+final class OnboardingProgress: ObservableObject {
     private static let stepKey = "onboarding.currentStep"
     private let defaults: UserDefaults
-    private(set) var step: OnboardingStep
+    @Published private(set) var step: OnboardingStep
+    @Published private(set) var presentedStep: OnboardingStep?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        step = defaults.string(forKey: Self.stepKey).flatMap(OnboardingStep.init(rawValue:)) ?? .welcome
+        let saved = defaults.string(forKey: Self.stepKey).flatMap(OnboardingStep.init(rawValue:)) ?? .welcome
+        step = saved
+        presentedStep = Self.screen(for: saved)
     }
 
     var shouldShowWelcome: Bool { step == .welcome }
 
-    /// Existing signed-in users have already met the introduction. Do not
-    /// infer that Calendar access, permissions, or setup are complete.
     func prepareForLaunch(isSignedIn: Bool) {
         if isSignedIn { finishWelcome() }
+        if !isSignedIn, step != .welcome {
+            presentedStep = .googleAccount
+        } else {
+            presentedStep = Self.screen(for: step)
+        }
     }
 
     func reset() {
-        step = .welcome
-        defaults.set(step.rawValue, forKey: Self.stepKey)
+        save(.welcome)
+        presentedStep = .welcome
+    }
+
+    func showWelcome() {
+        presentedStep = .welcome
     }
 
     func finishWelcome() {
-        guard step == .welcome else { return }
-        step = .googleAccount
+        if step == .welcome { save(.googleAccount) }
+        presentedStep = Self.screen(for: step)
+    }
+
+    func showAccount() {
+        presentedStep = .googleAccount
+    }
+
+    func finishAccount() {
+        if step == .googleAccount { save(.timeZone) }
+        presentedStep = Self.screen(for: step)
+    }
+
+    func finishTimeZone() {
+        if step == .timeZone { save(.microphone) }
+        presentedStep = Self.screen(for: step)
+    }
+
+    private func save(_ step: OnboardingStep) {
+        self.step = step
         defaults.set(step.rawValue, forKey: Self.stepKey)
+    }
+
+    private static func screen(for step: OnboardingStep) -> OnboardingStep? {
+        switch step {
+        case .welcome, .googleAccount, .timeZone: step
+        // The next incremental build adds microphone and hotkey permissions.
+        // Keep the working dashboard available without marking setup complete.
+        default: nil
+        }
     }
 }

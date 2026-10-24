@@ -12,9 +12,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private var mainWindow: MainWindowController!
     private let onboarding = OnboardingProgress()
-    private lazy var onboardingWindow = OnboardingWindowController { [weak self] in
-        self?.finishWelcome()
-    }
+    private lazy var calendarConnection = CalendarConnectionModel(
+        checkAccess: { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.verifyCalendarConnection()
+        },
+        connect: { [weak self] in
+            guard let self else { throw CancellationError() }
+            try await self.connectGoogleCalendar()
+        }
+    )
     private var isRestoringSession = true
     private var isChangingAccount = false
     private var accountGeneration = UUID()
@@ -30,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // existing users don't briefly see first-run setup on every launch.
         NSApp.setActivationPolicy(.regular)
         mainWindow = MainWindowController(
-            appState: appState,
+            appState: appState, onboarding: onboarding, connection: calendarConnection,
             onSignIn: { [weak self] in self?.signInWithGoogle() },
             accountActions: AccountSettingsActions(
                 signOut: { [weak self] in await self?.signOut() },
@@ -99,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { showPrimaryWindow() }
+        if !mainWindow.hasVisibleWindow { showPrimaryWindow() }
         return true
     }
 
@@ -133,22 +140,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showPrimaryWindow() {
         guard !isRestoringSession else { return }
-        if onboarding.shouldShowWelcome {
-            onboardingWindow.show()
-        } else {
-            mainWindow.show()
-        }
+        mainWindow.show()
     }
 
     @objc private func showOnboarding() {
-        onboardingWindow.show()
-    }
-
-    private func finishWelcome() {
-        onboarding.finishWelcome()
-        onboardingWindow.hide()
-        // Until the account screen lands in the next stage, keep the real
-        // dashboard's existing Google sign-in available after the welcome.
+        onboarding.showWelcome()
         mainWindow.show()
     }
 
@@ -165,23 +161,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isChangingAccount else { return }
         Task {
             do {
-                let (accessToken, googleRefreshToken) = try await googleSignIn.signIn()
-                // Reauthentication may switch accounts; no widget context may
-                // cross that boundary.
-                dismissOverlay()
-                accountGeneration = UUID()
-                appState.clearAccountData()
-                if let googleRefreshToken {
-                    try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
-                }
-                await refreshSignInStatus()
-                refreshTodaysPreview()
-                refreshHistory()
+                try await connectGoogleCalendar()
             } catch {
-                overlay.model.state = .error("Google sign-in failed: \(error.localizedDescription)")
+                overlay.model.state = .error("Couldn’t connect Google Calendar. Check your connection and try again.")
                 overlay.show()
             }
         }
+    }
+
+    /// Shared by the dashboard and onboarding; OAuth and token storage have
+    /// one implementation. Calendar access is verified separately afterwards.
+    private func connectGoogleCalendar() async throws {
+        guard !isChangingAccount else { throw CancellationError() }
+        let (accessToken, googleRefreshToken) = try await googleSignIn.signIn()
+        dismissOverlay()
+        accountGeneration = UUID()
+        appState.clearAccountData()
+        // OAuth succeeded even if storing Calendar credentials needs a
+        // retry. Keep auth state accurate without claiming calendar access.
+        await refreshSignInStatus()
+        if let googleRefreshToken {
+            try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
+        }
+        refreshTodaysPreview()
+        refreshHistory()
+    }
+
+    private func verifyCalendarConnection() async throws -> Bool {
+        let generation = accountGeneration
+        guard let token = await googleSignIn.currentAccessTokenIfSignedIn() else { return false }
+        guard accountGeneration == generation, !isChangingAccount else { throw CancellationError() }
+        let start = Calendar.current.startOfDay(for: Date())
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
+        _ = try await CalendarAPI.preview(start: start, end: end, accessToken: token)
+        guard accountGeneration == generation, !isChangingAccount else { throw CancellationError() }
+        return true
     }
 
     private func signOut() async {
@@ -216,8 +230,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.clearAccountData()
         signInMenuItem?.title = "Sign in with Google…"
         signInMenuItem?.isEnabled = true
+        calendarConnection.reset()
         onboarding.reset()
-        onboardingWindow.show()
+        mainWindow.show()
     }
 
     @objc private func quit() {

@@ -45,6 +45,47 @@ struct OnboardingProgressTests {
         }
     }
 
+    @Test func accountAndTimeZoneResumeInTheSameNavigationState() throws {
+        try withDefaults { defaults in
+            let progress = OnboardingProgress(defaults: defaults)
+            progress.finishWelcome()
+            progress.finishAccount()
+            #expect(OnboardingProgress(defaults: defaults).presentedStep == .timeZone)
+            progress.showAccount()
+            #expect(progress.presentedStep == .googleAccount)
+            progress.finishAccount()
+            #expect(progress.presentedStep == .timeZone)
+            progress.finishTimeZone()
+            #expect(progress.step == .microphone)
+            #expect(progress.presentedStep == nil) // next incremental screen is pending
+        }
+    }
+
+    @Test func replayingWelcomeChangesOnlyVisibleContent() throws {
+        try withDefaults { defaults in
+            defaults.set("completed", forKey: "onboarding.currentStep")
+            let progress = OnboardingProgress(defaults: defaults)
+            #expect(progress.presentedStep == nil)
+            progress.showWelcome()
+            #expect(progress.presentedStep == .welcome)
+            #expect(progress.step == .completed)
+            progress.finishWelcome()
+            #expect(progress.presentedStep == nil)
+        }
+    }
+
+    @Test func expiredSessionRequiresReconnectionWithoutLosingProgress() throws {
+        try withDefaults { defaults in
+            defaults.set("timeZone", forKey: "onboarding.currentStep")
+            let progress = OnboardingProgress(defaults: defaults)
+            progress.prepareForLaunch(isSignedIn: false)
+            #expect(progress.presentedStep == .googleAccount)
+            #expect(progress.step == .timeZone)
+            progress.finishAccount()
+            #expect(progress.presentedStep == .timeZone)
+        }
+    }
+
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
         let suite = "com.tonavo.tests.onboarding.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

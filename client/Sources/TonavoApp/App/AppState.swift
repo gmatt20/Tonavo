@@ -46,7 +46,7 @@ final class AppState: ObservableObject {
 
     /// What's actually sent to the server with every command.
     var effectiveTimeZoneIdentifier: String {
-        timeZoneOverride ?? TimeZone.current.identifier
+        timeZoneOverride ?? TimeZone.autoupdatingCurrent.identifier
     }
 
     /// Device preferences remain available after sign-out; account content

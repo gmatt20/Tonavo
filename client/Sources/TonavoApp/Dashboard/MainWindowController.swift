@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Tonavo's home window: a normal titled, closable window (unlike the
-/// borderless push-to-talk overlay), showing sign-in status and history.
+/// Tonavo's sole application window. Its root switches between onboarding
+/// and the dashboard; the floating voice widget has a separate lifecycle.
 @MainActor
 final class MainWindowController {
     private let appState: AppState
+    private let onboarding: OnboardingProgress
+    private let connection: CalendarConnectionModel
     private let onSignIn: () -> Void
     private let accountActions: AccountSettingsActions
     private let onUndoToggle: (UUID) -> Void
@@ -14,10 +16,12 @@ final class MainWindowController {
     private var window: NSWindow?
 
     init(
-        appState: AppState, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
+        appState: AppState, onboarding: OnboardingProgress, connection: CalendarConnectionModel, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
         onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void
     ) {
         self.appState = appState
+        self.onboarding = onboarding
+        self.connection = connection
         self.onSignIn = onSignIn
         self.accountActions = accountActions
         self.onUndoToggle = onUndoToggle
@@ -28,8 +32,8 @@ final class MainWindowController {
     func show() {
         if window == nil {
             let hosting = NSHostingView(
-                rootView: DashboardView(
-                    appState: appState, onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
+                rootView: MainAppView(
+                    appState: appState, onboarding: onboarding, connection: connection, onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
                     onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
                 )
             )
@@ -40,6 +44,7 @@ final class MainWindowController {
                 defer: false
             )
             win.title = "Tonavo"
+            win.contentMinSize = NSSize(width: 540, height: 600)
             // Without this, closing the window (red button) triggers AppKit's
             // default extra release on top of the one this `window` property
             // already owns under ARC — the window deallocates out from under
