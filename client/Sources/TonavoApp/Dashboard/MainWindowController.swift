@@ -24,6 +24,13 @@ final class MainWindowController {
                 defer: false
             )
             win.title = "Tonavo"
+            // Without this, closing the window (red button) triggers AppKit's
+            // default extra release on top of the one this `window` property
+            // already owns under ARC — the window deallocates out from under
+            // us, and the next `show()` call (e.g. reopening from the Dock)
+            // dereferences a dangling pointer. Classic programmatic-NSWindow
+            // crash; this property exists specifically to prevent it.
+            win.isReleasedWhenClosed = false
             // Traffic lights only — no title text, no distinct bar color.
             // fullSizeContentView lets our own content extend up under
             // where the opaque bar used to be; DashboardView adds top
