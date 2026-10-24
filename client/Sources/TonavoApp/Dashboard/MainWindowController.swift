@@ -18,14 +18,37 @@ final class MainWindowController {
         if window == nil {
             let hosting = NSHostingView(rootView: DashboardView(appState: appState, onSignIn: onSignIn))
             let win = NSWindow(
-                contentRect: Self.initialFrame(),
+                contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
             )
             win.title = "Tonavo"
+            // Traffic lights only — no title text, no distinct bar color.
+            // fullSizeContentView lets our own content extend up under
+            // where the opaque bar used to be; DashboardView adds top
+            // padding so its header clears the traffic lights.
+            win.titleVisibility = .hidden
+            win.titlebarAppearsTransparent = true
+            win.styleMask.insert(.fullSizeContentView)
             win.contentView = hosting
-            win.center()
+            // Cocoa's automatic window-state restoration persists this
+            // window's frame across launches and silently overrides any
+            // frame set here on the next launch — we want our own sizing
+            // logic to be authoritative every time, not whatever the OS last
+            // saved from an earlier, smaller run.
+            win.isRestorable = false
+            // Fill the whole visible screen (menu bar/Dock excluded) on
+            // launch — windowed, not macOS's Full Screen Space mode, so the
+            // title bar stays and it's still freely resizable afterward.
+            // setFrame (not contentRect in the initializer above) is what
+            // sizes the title bar itself into the visible area, not just the
+            // content below it.
+            if let visible = NSScreen.main?.visibleFrame {
+                win.setFrame(visible, display: true)
+            } else {
+                win.center()
+            }
             window = win
         }
         window?.makeKeyAndOrderFront(nil)
@@ -34,15 +57,5 @@ final class MainWindowController {
 
     var hasVisibleWindow: Bool {
         window?.isVisible ?? false
-    }
-
-    /// A generous fraction of the screen rather than a small fixed box — the
-    /// home window should read as the app's real presence, not an
-    /// afterthought panel. Still freely resizable from here.
-    private static func initialFrame() -> NSRect {
-        guard let visible = NSScreen.main?.visibleFrame else {
-            return NSRect(x: 0, y: 0, width: 960, height: 720)
-        }
-        return NSRect(x: 0, y: 0, width: visible.width * 0.62, height: visible.height * 0.78)
     }
 }

@@ -13,8 +13,10 @@ struct DashboardView: View {
             settingsCard
             historySection
         }
-        .padding(24)
-        .frame(minWidth: 460, minHeight: 520)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+        .padding(.top, 40) // clears the traffic lights floating over a hidden title bar
+        .frame(minWidth: 460, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.surface)
     }
 
