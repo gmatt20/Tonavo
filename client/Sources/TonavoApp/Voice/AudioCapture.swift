@@ -4,9 +4,13 @@ import AVFoundation
 /// linear16 PCM chunks, matching the server's Deepgram stream config exactly.
 final class AudioCapture {
     var onChunk: ((Data) -> Void)?
-    /// Raw RMS amplitude of each buffer, roughly 0...1 — unshaped signal data;
-    /// any gain curve for display belongs in the UI layer, not here.
-    var onLevel: ((Float) -> Void)?
+    /// Raw RMS amplitude of each buffer, roughly 0...1, split into
+    /// `levelBandCount` equal temporal slices — unshaped signal data, one
+    /// value per waveform bar, so each bar reflects a genuinely different
+    /// moment of the real signal instead of all moving in lockstep off one
+    /// overall level. Any gain curve for display belongs in the UI layer.
+    var onLevels: (([Float]) -> Void)?
+    static let levelBandCount = 5
 
     private let engine = AVAudioEngine()
     private let targetFormat = AVAudioFormat(
@@ -27,7 +31,7 @@ final class AudioCapture {
 
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
             guard let self else { return }
-            self.reportLevel(buffer)
+            self.reportLevels(buffer)
 
             // Size the output for exactly what this one input buffer can
             // produce, plus headroom — the ratio can round up.
@@ -66,12 +70,23 @@ final class AudioCapture {
         engine.stop()
     }
 
-    private func reportLevel(_ buffer: AVAudioPCMBuffer) {
-        guard let onLevel, let channelData = buffer.floatChannelData?[0] else { return }
+    private func reportLevels(_ buffer: AVAudioPCMBuffer) {
+        guard let onLevels, let channelData = buffer.floatChannelData?[0] else { return }
         let frameLength = Int(buffer.frameLength)
         guard frameLength > 0 else { return }
-        var sum: Float = 0
-        for i in 0..<frameLength { sum += channelData[i] * channelData[i] }
-        onLevel(sqrt(sum / Float(frameLength)))
+
+        let bands = Self.levelBandCount
+        let sliceSize = max(1, frameLength / bands)
+        var levels: [Float] = []
+        levels.reserveCapacity(bands)
+        for band in 0..<bands {
+            let start = band * sliceSize
+            let end = band == bands - 1 ? frameLength : min(frameLength, start + sliceSize)
+            guard end > start else { levels.append(0); continue }
+            var sum: Float = 0
+            for i in start..<end { sum += channelData[i] * channelData[i] }
+            levels.append(sqrt(sum / Float(end - start)))
+        }
+        onLevels(levels)
     }
 }

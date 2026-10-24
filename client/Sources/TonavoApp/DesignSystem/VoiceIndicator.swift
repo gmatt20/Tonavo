@@ -19,7 +19,7 @@ struct VoiceIndicator: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
-                LiveWaveformBars(level: CGFloat(model.audioLevel), isListening: isListening, tint: tint)
+                LiveWaveformBars(levels: model.audioLevels.map(CGFloat.init), isListening: isListening, tint: tint)
             }
             .foregroundStyle(tint)
             .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 2.6) : 1)
@@ -80,11 +80,11 @@ struct VoiceIndicator: View {
     .background(Theme.surface)
 }
 
-#Preview("Listening, live level") {
+#Preview("Listening, live levels") {
     VoiceIndicator(model: {
         let m = OverlayModel()
         m.state = .listening
-        m.audioLevel = 0.08
+        m.audioLevels = [0.02, 0.1, 0.03, 0.14, 0.05]
         return m
     }())
     .padding(40)

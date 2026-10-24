@@ -1,67 +1,68 @@
 import SwiftUI
 
-/// The waveform layer redrawn as five independent bars — same x positions,
-/// resting proportions, and stroke width as the real WaveformGlyph SVG
-/// (Resources/Assets.xcassets/WaveformGlyph), just no longer a single flat
-/// image — so each bar can grow live with the microphone instead of staying
-/// static. At rest (not listening, or silence) it reproduces the asset's own
-/// silhouette exactly.
+/// The waveform layer at the center of the sun ring: a row of bars that sit
+/// flat — reading as a single still line — in silence, and rise
+/// independently with the real microphone signal while talking, like a
+/// phone call's live audio meter. Each bar is driven by a different temporal
+/// slice of the real buffer (see AudioCapture.onLevels), not one shared
+/// level, so they genuinely move apart instead of bouncing in lockstep.
 struct LiveWaveformBars: View {
-    /// Raw mic RMS, roughly 0...1, unshaped.
-    var level: CGFloat
+    /// Per-bar raw mic RMS, roughly 0...1 each, left to right, unshaped.
+    var levels: [CGFloat]
     var isListening: Bool
     var tint: Color
 
-    // (x, resting half-height, reactivity) as fractions of WaveformGlyph's
-    // 342x342 coordinate space. Reactivity is each bar's resting height
-    // relative to the center bar's — the same taper the real glyph already
-    // has, just carried over to how eagerly each bar grows.
-    private static let bars: [(x: CGFloat, restHalf: CGFloat, reactivity: CGFloat)] = [
-        (128 / 342, 13 / 342, 13 / 51),
-        (150 / 342, 33 / 342, 33 / 51),
-        (172 / 342, 51 / 342, 51 / 51),
-        (194 / 342, 33 / 342, 33 / 51),
-        (216 / 342, 13 / 342, 13 / 51),
-    ]
-    // Headroom added to the center bar at full level — kept inside the sun
-    // ring so a loud burst doesn't poke the bars through it.
-    private static let maxExtraGrowth: CGFloat = 26 / 342
+    private static let barCount = AudioCapture.levelBandCount
 
-    private var visualLevel: CGFloat {
-        // Speech-level mic RMS is small (~0.02-0.2); compress and clamp into
-        // a visually responsive 0...1 range.
-        min(1, sqrt(max(0, level)) * 2.4)
+    private var visualLevels: [CGFloat] {
+        levels.map { min(1, sqrt(max(0, $0)) * 3.2) }
     }
 
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
+            let barWidth = side * 0.04
+            let gap = side * 0.018
+            let totalWidth = CGFloat(Self.barCount) * barWidth + CGFloat(Self.barCount - 1) * gap
+            let leadingX = (side - totalWidth) / 2 + barWidth / 2
+            let restHeight = barWidth * 0.7 // flat/silent baseline
+            // SunGlyph's ring sits at radius ~0.2 of this same frame (see
+            // sun-glyph.svg: circle radius 74 of a 342 viewBox, minus half its
+            // own 14pt stroke). 0.30 keeps every bar, including the two
+            // outermost which sit furthest from center, inside that ring
+            // even at full height — the waveform belongs inside the sun, not
+            // drawn over it.
+            let maxHeight = side * 0.30
+
             ZStack {
-                ForEach(Array(Self.bars.enumerated()), id: \.offset) { _, bar in
-                    let half = isListening
-                        ? bar.restHalf + Self.maxExtraGrowth * bar.reactivity * visualLevel
-                        : bar.restHalf
+                ForEach(0..<Self.barCount, id: \.self) { i in
+                    let level = isListening && visualLevels.indices.contains(i) ? visualLevels[i] : 0
+                    let height = restHeight + (maxHeight - restHeight) * level
                     Capsule()
                         .fill(tint)
-                        .frame(width: side * 14 / 342, height: half * 2 * side)
-                        .offset(x: (bar.x - 0.5) * side)
+                        .frame(width: barWidth, height: height)
+                        .position(x: leadingX + CGFloat(i) * (barWidth + gap), y: side / 2)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .animation(.easeOut(duration: 0.12), value: level)
+        .animation(.easeOut(duration: 0.09), value: levels)
     }
 }
 
-#Preview("Resting") {
-    LiveWaveformBars(level: 0, isListening: false, tint: Theme.gold)
-        .frame(width: 120, height: 120)
-        .padding(40)
-        .background(Theme.surface)
+#Preview("Silent") {
+    LiveWaveformBars(
+        levels: Array(repeating: 0, count: AudioCapture.levelBandCount),
+        isListening: true,
+        tint: Theme.gold
+    )
+    .frame(width: 120, height: 120)
+    .padding(40)
+    .background(Theme.surface)
 }
 
-#Preview("Loud") {
-    LiveWaveformBars(level: 0.2, isListening: true, tint: Theme.gold)
+#Preview("Talking") {
+    LiveWaveformBars(levels: [0.02, 0.1, 0.03, 0.14, 0.05], isListening: true, tint: Theme.gold)
         .frame(width: 120, height: 120)
         .padding(40)
         .background(Theme.surface)
