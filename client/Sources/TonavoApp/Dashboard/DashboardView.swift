@@ -25,6 +25,7 @@ struct DashboardView: View {
     var onClearHistory: () -> Void
 
     @State private var isShowingClearConfirmation = false
+    @State private var isShowingSettings = false
 
     var body: some View {
         // One page, one scroll region — a calendar preview (especially a
@@ -37,7 +38,6 @@ struct DashboardView: View {
 
                 if appState.isSignedIn {
                     calendarPreview
-                    settingsRow
                     historyJournal
                 } else {
                     connectCard
@@ -50,6 +50,9 @@ struct DashboardView: View {
         }
         .frame(minWidth: 520, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
         .background(Theme.surface)
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsView(appState: appState, onDismiss: { isShowingSettings = false })
+        }
     }
 
     // MARK: - Hero
@@ -72,6 +75,18 @@ struct DashboardView: View {
             }
 
             Spacer(minLength: 0)
+
+            if appState.isSignedIn {
+                Button { isShowingSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.ink.opacity(0.5))
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .background(Theme.ink.opacity(0.06), in: Circle())
+                .accessibilityLabel("Settings")
+            }
         }
     }
 
@@ -198,32 +213,6 @@ struct DashboardView: View {
                 + " – \(end.formatted(.dateTime.month(.abbreviated).day()))"
         }
         return "\(start.formatted(.dateTime.year())) – \(end.formatted(.dateTime.year()))"
-    }
-
-    private var settingsRow: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "speaker.wave.2")
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.gold)
-                .frame(width: 22)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Speak responses aloud")
-                    .font(Theme.TypeScale.body)
-                    .foregroundStyle(Theme.ink)
-                Text("Hear Tonavo's replies, not just read them.")
-                    .font(Theme.TypeScale.caption)
-                    .foregroundStyle(Theme.ink.opacity(0.5))
-            }
-
-            Spacer(minLength: 0)
-
-            Toggle("", isOn: $appState.speakRepliesEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-        }
-        .padding(Theme.Spacing.cardPadding)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var historyJournal: some View {
