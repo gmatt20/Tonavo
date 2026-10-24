@@ -1,4 +1,3 @@
-import AudioToolbox
 import AVFoundation
 import CoreAudio
 
@@ -23,6 +22,12 @@ final class AudioCapture {
         interleaved: true
     )!
     private var isRunning = false
+    /// Whatever the system's default input device was right before this
+    /// session changed it — restored the moment the session ends, by
+    /// whichever exit path (clean stop, or any error during start()), so a
+    /// capture session never leaves System Settings pointed somewhere the
+    /// user didn't choose.
+    private var previousSystemDefaultInputDeviceID: AudioDeviceID?
 
     /// `preferredDeviceUID` is the user's Settings pick (`AppState
     /// .selectedMicrophoneUID`), if any — resolved back to a live device
@@ -38,28 +43,21 @@ final class AudioCapture {
         guard !isRunning else { return }
         isRunning = true
 
-        // A fresh AVAudioEngine, not a long-lived one reused across
-        // sessions: setting the Core Audio input device by hand
-        // (kAudioOutputUnitProperty_CurrentDevice) only reliably takes
-        // hold on an audio unit that has never yet been initialized. A
-        // reused engine's input node is already initialized from
-        // whatever device a *previous* session picked, so this call can
-        // silently fail to switch, or catch the hardware mid-transition
-        // — which is exactly what produced both "still hears AirPods
-        // despite Built-in being selected" and a hard Core Audio crash
-        // (a tap created against a format that stopped matching the
-        // hardware once the real device switch caught up a moment
-        // later: "Failed to create tap due to format mismatch").
+        selectInputDevice(preferredUID: preferredDeviceUID)
+
+        // A fresh AVAudioEngine every session — belt-and-suspenders
+        // alongside selectInputDevice: a reused engine's input node can
+        // already be initialized from whatever device a *previous*
+        // session used, which is its own route to the same failure mode.
         let engine = AVAudioEngine()
         self.engine = engine
-
-        selectInputDevice(on: engine, preferredUID: preferredDeviceUID)
 
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
             isRunning = false
             self.engine = nil
+            restoreSystemDefaultInputDeviceIfNeeded()
             throw NSError(domain: "AudioCapture", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Could not create audio converter for input format \(inputFormat)"
             ])
@@ -104,6 +102,7 @@ final class AudioCapture {
             isRunning = false
             input.removeTap(onBus: 0)
             self.engine = nil
+            restoreSystemDefaultInputDeviceIfNeeded()
             throw error
         }
     }
@@ -114,6 +113,7 @@ final class AudioCapture {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         self.engine = nil
+        restoreSystemDefaultInputDeviceIfNeeded()
     }
 
     /// Bluetooth headsets like AirPods only expose a microphone over HFP, a
@@ -124,20 +124,28 @@ final class AudioCapture {
     /// default sidesteps that entirely by never touching a Bluetooth mic
     /// unless the user has explicitly chosen one in Settings — the same
     /// reason dictation tools like Whisper Flow default to (and recommend)
-    /// it too. Falls back to the system default if neither the preferred
-    /// device nor a built-in mic can be found (e.g. a Mac mini/Studio with
-    /// nothing connected).
-    private func selectInputDevice(on engine: AVAudioEngine, preferredUID: String?) {
-        let resolvedID = preferredUID.flatMap(AudioDeviceLister.deviceID(forUID:)) ?? AudioDeviceLister.builtInInputDeviceID()
-        guard var deviceID = resolvedID, let audioUnit = engine.inputNode.audioUnit else { return }
-        AudioUnitSetProperty(
-            audioUnit,
-            kAudioOutputUnitProperty_CurrentDevice,
-            kAudioUnitScope_Global,
-            0,
-            &deviceID,
-            UInt32(MemoryLayout<AudioDeviceID>.size)
-        )
+    /// it too.
+    ///
+    /// `AVAudioEngine`'s input node on macOS doesn't reliably honor a
+    /// device set directly on its own audio unit
+    /// (`kAudioOutputUnitProperty_CurrentDevice`) — in practice it keeps
+    /// following the *system's* default input device regardless. The
+    /// reliable fix is to briefly change that system default for the
+    /// duration of this capture session and restore it the moment the
+    /// session ends (`restoreSystemDefaultInputDeviceIfNeeded`) — the same
+    /// technique recording apps use, and the reason this is a real,
+    /// if brief and self-reverting, change to System Settings > Sound.
+    private func selectInputDevice(preferredUID: String?) {
+        guard let targetDeviceID = AudioDeviceLister.resolvedInputDeviceID(preferredUID: preferredUID) else { return }
+        guard targetDeviceID != AudioDeviceLister.systemDefaultInputDevice() else { return }
+        previousSystemDefaultInputDeviceID = AudioDeviceLister.systemDefaultInputDevice()
+        AudioDeviceLister.setSystemDefaultInputDevice(targetDeviceID)
+    }
+
+    private func restoreSystemDefaultInputDeviceIfNeeded() {
+        guard let previous = previousSystemDefaultInputDeviceID else { return }
+        previousSystemDefaultInputDeviceID = nil
+        AudioDeviceLister.setSystemDefaultInputDevice(previous)
     }
 
     private func reportLevels(_ buffer: AVAudioPCMBuffer) {

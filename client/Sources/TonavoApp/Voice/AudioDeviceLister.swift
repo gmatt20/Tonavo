@@ -41,6 +41,53 @@ enum AudioDeviceLister {
         allDeviceIDs().first { isBuiltIn($0) && hasInputStreams($0) }
     }
 
+    /// The device `AudioCapture` should actually use: the preferred UID if
+    /// it's still connected, else the built-in mic, else `nil` (no opinion
+    /// — fall back to whatever the system default already is).
+    static func resolvedInputDeviceID(preferredUID: String?) -> AudioDeviceID? {
+        preferredUID.flatMap(deviceID(forUID:)) ?? builtInInputDeviceID()
+    }
+
+    /// The system's current default input device — what `AVAudioEngine`'s
+    /// input node actually follows on macOS, regardless of what's set
+    /// directly on its own audio unit. See `setSystemDefaultInputDevice`.
+    static func systemDefaultInputDevice() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var deviceID: AudioDeviceID = 0
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID) == noErr else {
+            return nil
+        }
+        return deviceID
+    }
+
+    /// Changes the system's default input device — a global, user-visible
+    /// change (same effect as picking it in System Settings > Sound), not
+    /// scoped to this one app. `AudioCapture` only does this for the brief
+    /// window a capture session is open, and always restores whatever was
+    /// set before — the reliable way to pin `AVAudioEngine`'s input on
+    /// macOS, where `kAudioOutputUnitProperty_CurrentDevice` set directly
+    /// on the engine's own audio unit doesn't consistently override what
+    /// device it actually follows.
+    @discardableResult
+    static func setSystemDefaultInputDevice(_ deviceID: AudioDeviceID) -> Bool {
+        var mutableDeviceID = deviceID
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectSetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+            UInt32(MemoryLayout<AudioDeviceID>.size), &mutableDeviceID
+        )
+        return status == noErr
+    }
+
     private static func allDeviceIDs() -> [AudioDeviceID] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
