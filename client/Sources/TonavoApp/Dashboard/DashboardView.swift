@@ -22,8 +22,7 @@ struct DashboardView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
-            SunMotif(rayCount: 16)
-                .fill(Theme.gold)
+            TonavoMark(tint: Theme.gold)
                 .frame(width: 34, height: 34)
                 .padding(10)
                 .glassEffect(.regular, in: Circle())

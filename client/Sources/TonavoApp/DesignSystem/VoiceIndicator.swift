@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The animated glyph at the heart of the overlay — SunMotif given distinct,
-/// readable motion per state, so the state is legible at a glance even
-/// before reading the label next to it:
+/// The animated glyph at the heart of the overlay — the real sun glyph given
+/// distinct, readable motion per state, so the state is legible at a glance
+/// even before reading the label next to it:
 /// - idle: still, quiet
 /// - connecting/working: a slow breathing pulse (something is happening)
 /// - listening: a slow continuous rotation (actively receiving)
@@ -13,8 +13,7 @@ struct VoiceIndicator: View {
     var body: some View {
         TimelineView(.animation(paused: !isAnimated)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            SunMotif(rayCount: 16)
-                .fill(tint)
+            TonavoMark(tint: tint)
                 .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
                 .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 2.6) : 1)
         }
