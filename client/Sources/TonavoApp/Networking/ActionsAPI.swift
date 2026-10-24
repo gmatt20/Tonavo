@@ -18,6 +18,9 @@ private struct ConfirmPayload: Encodable {
 struct UndoResultDTO: Decodable {
     let status: String
     let reason: String?
+    /// Present only when `status == "applied"` — the inverse of *this*
+    /// undo, i.e. what redoes the original action.
+    let undo: [String: JSONValue]?
 }
 
 private struct UndoPayload: Encodable {

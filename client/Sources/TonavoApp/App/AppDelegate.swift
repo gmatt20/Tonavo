@@ -12,13 +12,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private var mainWindow: MainWindowController!
     private var session: VoiceSessionClient?
+    /// Which `appState.history` entry the overlay's own inline Undo button
+    /// currently corresponds to — `nil` whenever the overlay isn't showing
+    /// a freshly-applied result (idle, listening, working, or dismissed).
+    private var currentHistoryEntryID: UUID?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // The dashboard is the app's primary presence now (Dock icon, opens
         // on launch); the menu bar hotkey/status item remains a feature
         // alongside it, not the app's only interface.
         NSApp.setActivationPolicy(.regular)
-        mainWindow = MainWindowController(appState: appState, onSignIn: { [weak self] in self?.signInWithGoogle() })
+        mainWindow = MainWindowController(
+            appState: appState,
+            onSignIn: { [weak self] in self?.signInWithGoogle() },
+            onUndoToggle: { [weak self] entryID in self?.toggleUndo(for: entryID) }
+        )
         mainWindow.show()
 
         setUpStatusItem()
@@ -30,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overlay.onDismissRequested = { [weak self] in self?.dismissOverlay() }
         overlay.onConfirmRequested = { [weak self] in self?.confirmPendingActions() }
-        overlay.onUndoRequested = { [weak self] in self?.undoLastAction() }
+        overlay.onUndoRequested = { [weak self] in
+            guard let self, let entryID = self.currentHistoryEntryID else { return }
+            self.toggleUndo(for: entryID)
+        }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
@@ -131,6 +142,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         overlay.model.transcript = ""
         overlay.model.state = .connecting
+        // A new command has nothing to do with whatever Confirm/Undo
+        // affordance the previous one left behind — without this, either
+        // button could linger on screen through an unrelated new result.
+        overlay.model.pendingConfirmations = []
+        overlay.model.pendingUndo = []
+        currentHistoryEntryID = nil
         overlay.show()
 
         let client = VoiceSessionClient()
@@ -196,24 +213,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func present(_ message: ActionsMessage) {
         let failed = message.actions.contains { $0.status == "failed" || $0.status == "rejected" }
-        let needsConfirmation = message.actions.contains { $0.status == "needs_confirmation" }
-        let applied = message.actions.contains { $0.status == "applied" }
+        let undoActions = message.actions.filter { $0.status == "applied" }.compactMap(\.undo)
 
         let summary = message.reply
         let isError = failed
-        let undoable = applied && !needsConfirmation && !failed
 
-        overlay.model.state = isError ? .error(summary) : .result(summary: summary, undoable: undoable)
+        overlay.model.state =
+            isError ? .error(summary) : .result(summary: summary, undoable: !undoActions.isEmpty)
         overlay.model.pendingConfirmations = message.actions
             .filter { $0.status == "needs_confirmation" }
             .map(\.action)
-        overlay.model.pendingUndo = message.actions
-            .filter { $0.status == "applied" }
-            .compactMap(\.undo)
-        appState.history.insert(
-            HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
-            at: 0
-        )
+        overlay.model.pendingUndo = undoActions
+        overlay.model.pendingUndoDirection = .undo
+
+        let entry = HistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
+        appState.history.insert(entry, at: 0)
+        currentHistoryEntryID = entry.id
         // No speakIfEnabled call here: when speech was requested, the server
         // already synthesized it concurrently with applying the actions and
         // it arrives via onSpeech — asking again here would just repeat it.
@@ -274,30 +289,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.overlay.model.state =
                 failures.isEmpty ? .result(summary: summary, undoable: !undone.isEmpty) : .error(summary)
             self.overlay.model.pendingUndo = undone
-            self.appState.history.insert(
-                HistoryEntry(transcript: "Confirmed", summary: summary, isError: !failures.isEmpty),
-                at: 0
+            self.overlay.model.pendingUndoDirection = .undo
+
+            let entry = HistoryEntry(
+                transcript: "Confirmed", summary: summary, isError: !failures.isEmpty, undo: undone
             )
+            self.appState.history.insert(entry, at: 0)
+            self.currentHistoryEntryID = entry.id
+
             self.speakIfEnabled(summary)
         }
     }
 
-    /// Reverses whatever the last applied command (or confirmation) just
-    /// did, by replaying each action's own `undo` payload — see
-    /// server/app/routes/actions.py's POST /actions/undo.
-    private func undoLastAction() {
-        let undoActions = overlay.model.pendingUndo
+    /// Reverses — or, on a second tap, redoes — whatever the given history
+    /// entry's command did, by replaying its current `undo` payload. Shared
+    /// by the overlay's inline Undo button (for whichever entry it's
+    /// currently showing, via `currentHistoryEntryID`) and each history
+    /// row's own button, so there's exactly one place this logic lives and
+    /// the two can never drift out of sync about an entry's undo state —
+    /// see server/app/routes/actions.py's POST /actions/undo.
+    private func toggleUndo(for entryID: UUID) {
+        guard let index = appState.history.firstIndex(where: { $0.id == entryID }) else { return }
+        let undoActions = appState.history[index].undo
         guard !undoActions.isEmpty else { return }
-        overlay.model.pendingUndo = [] // no undo-the-undo
+        let directionBeforehand = appState.history[index].undoDirection
+        let nextDirection: UndoDirection = directionBeforehand == .undo ? .redo : .undo
+
+        appState.history[index].undo = [] // no double-tap mid-flight
+        if entryID == currentHistoryEntryID { overlay.model.pendingUndo = [] }
 
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
 
             var failures: [String] = []
+            var redone: [[String: JSONValue]] = []
             for undo in undoActions {
                 do {
                     let result = try await ActionsAPI.undo(undo, accessToken: accessToken)
-                    if result.status != "applied", let reason = result.reason {
+                    if result.status == "applied" {
+                        if let next = result.undo { redone.append(next) }
+                    } else if let reason = result.reason {
                         failures.append(reason)
                     }
                 } catch {
@@ -305,13 +336,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            let summary = failures.isEmpty ? "Undone." : failures.joined(separator: " ")
-            self.overlay.model.state = failures.isEmpty ? .result(summary: summary, undoable: false) : .error(summary)
-            self.appState.history.insert(
-                HistoryEntry(transcript: "Undo", summary: summary, isError: !failures.isEmpty),
-                at: 0
-            )
-            self.speakIfEnabled(summary)
+            guard let freshIndex = self.appState.history.firstIndex(where: { $0.id == entryID }) else { return }
+            // Nothing went through — restore exactly what was there before
+            // so the user can just try again, rather than silently losing
+            // the ability to undo this entry at all.
+            let succeeded = !redone.isEmpty || failures.isEmpty
+            self.appState.history[freshIndex].undo = succeeded ? redone : undoActions
+            self.appState.history[freshIndex].undoDirection = succeeded ? nextDirection : directionBeforehand
+
+            if entryID == self.currentHistoryEntryID {
+                self.overlay.model.pendingUndo = self.appState.history[freshIndex].undo
+                self.overlay.model.pendingUndoDirection = self.appState.history[freshIndex].undoDirection
+                let verb = directionBeforehand == .undo ? "Undone." : "Redone."
+                let summary = failures.isEmpty ? verb : failures.joined(separator: " ")
+                self.overlay.model.state =
+                    failures.isEmpty ? .result(summary: summary, undoable: succeeded) : .error(summary)
+                self.speakIfEnabled(summary)
+            }
+
             self.refreshCalendarPreview(start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd)
         }
     }
@@ -337,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
         overlay.model.workingStatus = "Thinking…"
+        currentHistoryEntryID = nil
     }
 
     /// Clears the overlay and cancels whatever it was showing, so dismissing

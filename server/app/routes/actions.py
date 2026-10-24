@@ -63,7 +63,7 @@ async def undo_action(payload: UndoPayload, user: dict = Depends(current_user)) 
         return {"status": "failed", "reason": str(exc)}
 
     try:
-        await asyncio.to_thread(calendar.undo, payload.undo)
-        return {"status": "applied"}
+        result = await asyncio.to_thread(calendar.undo, payload.undo)
+        return {"status": "applied", "undo": result["undo"]}
     except HttpError as exc:
         return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}

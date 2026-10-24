@@ -7,16 +7,20 @@ import SwiftUI
 final class MainWindowController {
     private let appState: AppState
     private let onSignIn: () -> Void
+    private let onUndoToggle: (UUID) -> Void
     private var window: NSWindow?
 
-    init(appState: AppState, onSignIn: @escaping () -> Void) {
+    init(appState: AppState, onSignIn: @escaping () -> Void, onUndoToggle: @escaping (UUID) -> Void) {
         self.appState = appState
         self.onSignIn = onSignIn
+        self.onUndoToggle = onUndoToggle
     }
 
     func show() {
         if window == nil {
-            let hosting = NSHostingView(rootView: DashboardView(appState: appState, onSignIn: onSignIn))
+            let hosting = NSHostingView(
+                rootView: DashboardView(appState: appState, onSignIn: onSignIn, onUndoToggle: onUndoToggle)
+            )
             let win = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],

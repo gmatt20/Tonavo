@@ -96,17 +96,17 @@ def test_no_linked_google_account_is_reported_cleanly(mock_verify, mock_for_user
 
 @patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
 @patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
-def test_undo_runs_the_inverse_operation(mock_verify, mock_for_user):
+def test_undo_runs_the_inverse_operation_and_returns_its_own_redo(mock_verify, mock_for_user):
     mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
     calendar = mock_for_user.return_value
-    calendar.undo = MagicMock(return_value=None)
+    calendar.undo = MagicMock(return_value={"undo": {"type": "restore_event", "event": {}}})
 
     response = client.post(
         "/actions/undo", json={"undo": {"type": "delete_event", "event_id": "evt_new"}}, headers=_HEADERS
     )
 
     assert response.status_code == 200
-    assert response.json() == {"status": "applied"}
+    assert response.json() == {"status": "applied", "undo": {"type": "restore_event", "event": {}}}
     calendar.undo.assert_called_once()
 
 

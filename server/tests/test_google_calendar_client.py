@@ -136,28 +136,51 @@ def test_apply_delete_event_restorable_body_handles_all_day_events():
     assert result["undo"]["event"]["end"] == {"date": "2026-11-27"}
 
 
-def test_undo_delete_event_deletes_the_recreated_event():
+def test_undo_delete_event_deletes_the_recreated_event_and_returns_a_redo():
     client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "summary": "Standup",
+        "start": {"dateTime": NOW.isoformat()},
+        "end": {"dateTime": LATER.isoformat()},
+    }
 
-    client.undo(UndoDeleteEvent(event_id="evt_new"))
+    result = client.undo(UndoDeleteEvent(event_id="evt_new"))
 
     service.events().delete.assert_called_with(calendarId="primary", eventId="evt_new")
+    # Undoing the undo should redo the original create — i.e. restore it.
+    assert result["undo"]["type"] == "restore_event"
+    assert result["undo"]["event"]["summary"] == "Standup"
 
 
-def test_undo_update_event_patches_back_the_prior_values():
+def test_undo_update_event_patches_back_the_prior_values_and_returns_a_redo():
     client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "start": {"dateTime": LATER.isoformat()},
+        "colorId": "7",
+    }
 
-    client.undo(UndoUpdateEvent(event_id="evt_1", new_start=NOW, color_id="2"))
+    result = client.undo(UndoUpdateEvent(event_id="evt_1", new_start=NOW, color_id="2"))
 
     _, kwargs = service.events().patch.call_args
     assert kwargs["eventId"] == "evt_1"
     assert kwargs["body"] == {"start": {"dateTime": NOW.isoformat()}, "colorId": "2"}
+    # Undoing the undo should redo the original update — back to what the
+    # event looked like right before this undo ran.
+    assert result["undo"] == {
+        "type": "update_event",
+        "event_id": "evt_1",
+        "new_start": LATER.isoformat(),
+        "color_id": "7",
+    }
 
 
-def test_undo_restore_event_reinserts_the_event_body():
+def test_undo_restore_event_reinserts_the_event_body_and_returns_a_redo():
     client, service = _client_with_mock_service()
     body = {"summary": "Old meeting", "start": {"dateTime": NOW.isoformat()}, "end": {"dateTime": LATER.isoformat()}}
+    service.events().insert().execute.return_value = {"id": "evt_restored"}
 
-    client.undo(UndoRestoreEvent(event=body))
+    result = client.undo(UndoRestoreEvent(event=body))
 
     service.events().insert.assert_called_with(calendarId="primary", body=body)
+    # Undoing the undo should redo the original delete.
+    assert result["undo"] == {"type": "delete_event", "event_id": "evt_restored"}

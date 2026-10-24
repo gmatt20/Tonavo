@@ -128,29 +128,32 @@ class GoogleCalendarClient:
             case _:
                 raise ValueError(f"{action.type} is not an applyable write action")
 
-    def undo(self, action: UndoAction) -> None:
-        """Runs the inverse of a previously applied action — see
-        app/schemas/undo.py for where these payloads come from.
+    def undo(self, action: UndoAction) -> dict:
+        """Runs the inverse of a previously applied action, and returns the
+        inverse of *that* too — so undoing an undo redoes the original
+        action, in case it turns out it wasn't a mistake after all. Each
+        case is the exact same operation apply() already knows how to run
+        and build an undo for, just entered from the other direction, so
+        two of the three delegate straight back into it rather than
+        duplicating that logic.
         """
         match action:
             case UndoDeleteEvent():
-                self._service.events().delete(
-                    calendarId=self._calendar_id, eventId=action.event_id
-                ).execute()
+                return self.apply(DeleteEvent(confidence=1.0, event_id=action.event_id))
 
             case UndoUpdateEvent():
-                patch_body: dict = {}
-                if action.new_start is not None:
-                    patch_body["start"] = {"dateTime": action.new_start.isoformat()}
-                if action.new_end is not None:
-                    patch_body["end"] = {"dateTime": action.new_end.isoformat()}
-                if action.color_id is not None:
-                    patch_body["colorId"] = action.color_id
-                self._service.events().patch(
-                    calendarId=self._calendar_id, eventId=action.event_id, body=patch_body
-                ).execute()
+                return self.apply(
+                    UpdateEvent(
+                        confidence=1.0,
+                        event_id=action.event_id,
+                        new_start=action.new_start,
+                        new_end=action.new_end,
+                        color_id=action.color_id,
+                    )
+                )
 
             case UndoRestoreEvent():
-                self._service.events().insert(
+                created = self._service.events().insert(
                     calendarId=self._calendar_id, body=action.event
                 ).execute()
+                return {"undo": {"type": "delete_event", "event_id": created["id"]}}

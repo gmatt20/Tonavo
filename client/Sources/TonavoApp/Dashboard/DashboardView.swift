@@ -14,6 +14,10 @@ import SwiftUI
 struct DashboardView: View {
     @ObservedObject var appState: AppState
     var onSignIn: () -> Void
+    /// Undoes — or, on a second tap for the same entry, redoes — a past
+    /// command's writes. Shared with the overlay's own inline Undo button;
+    /// see `AppDelegate.toggleUndo(for:)`.
+    var onUndoToggle: (UUID) -> Void
 
     var body: some View {
         // One page, one scroll region — a calendar preview (especially a
@@ -238,7 +242,7 @@ struct DashboardView: View {
 
                             LazyVStack(spacing: 10) {
                                 ForEach(group.entries) { entry in
-                                    HistoryRow(entry: entry)
+                                    HistoryRow(entry: entry, onUndoToggle: onUndoToggle)
                                         .transition(.opacity.combined(with: .move(edge: .top)))
                                 }
                             }
@@ -321,6 +325,7 @@ private struct BreathingGlyph: View {
 
 private struct HistoryRow: View {
     let entry: HistoryEntry
+    var onUndoToggle: (UUID) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -343,9 +348,20 @@ private struct HistoryRow: View {
 
             Spacer(minLength: 0)
 
-            Text(entry.timestamp, style: .relative)
-                .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.ink.opacity(0.4))
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(entry.timestamp, style: .relative)
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.ink.opacity(0.4))
+
+                if !entry.undo.isEmpty {
+                    Button(entry.undoDirection == .undo ? "Undo" : "Redo") {
+                        onUndoToggle(entry.id)
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                }
+            }
         }
         .padding(Theme.Spacing.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -355,13 +371,13 @@ private struct HistoryRow: View {
 }
 
 #Preview("Signed out") {
-    DashboardView(appState: AppState(), onSignIn: {})
+    DashboardView(appState: AppState(), onSignIn: {}, onUndoToggle: { _ in })
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
-    return DashboardView(appState: state, onSignIn: {})
+    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in })
 }
 
 #Preview("Signed in, week grid") {
@@ -392,19 +408,22 @@ private struct HistoryRow: View {
             id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil),
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
-    return DashboardView(appState: state, onSignIn: {})
+    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in })
 }
 
 #Preview("Signed in, with history") {
     let state = AppState()
     state.isSignedIn = true
     state.history = [
-        HistoryEntry(transcript: "Move my 3pm to Thursday", summary: "Done", isError: false),
+        HistoryEntry(
+            transcript: "Move my 3pm to Thursday", summary: "Done", isError: false,
+            undo: [["type": .string("update_event"), "event_id": .string("evt_1")]]
+        ),
         HistoryEntry(
             transcript: "Cancel my meeting", summary: "Needs confirmation", isError: false),
         HistoryEntry(
             transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true
         ),
     ]
-    return DashboardView(appState: state, onSignIn: {})
+    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in })
 }

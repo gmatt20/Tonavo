@@ -55,7 +55,7 @@ struct OverlayView: View {
                     .buttonStyle(.glassProminent)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
             } else if !model.pendingUndo.isEmpty {
-                Button("Undo", action: onUndo)
+                Button(model.pendingUndoDirection == .undo ? "Undo" : "Redo", action: onUndo)
                     .buttonStyle(.glass)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
             }

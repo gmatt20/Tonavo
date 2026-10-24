@@ -19,9 +19,14 @@ final class OverlayModel: ObservableObject {
     /// ambiguous, so it refused to apply them on its own. Non-empty exactly
     /// when the Confirm button should be showing.
     @Published var pendingConfirmations: [[String: JSONValue]] = []
-    /// The inverse of whatever the last command just applied — one entry
-    /// per write, in case it touched more than one event. Non-empty exactly
-    /// when the Undo button should be showing; cleared once tapped, since
-    /// there's no undo-the-undo.
+    /// The inverse of whatever tapping the overlay's Undo button does right
+    /// now — one entry per write, in case it touched more than one event.
+    /// Non-empty exactly when the button should be showing. Mirrors
+    /// whichever `HistoryEntry` this overlay result corresponds to, kept in
+    /// sync by `AppDelegate.toggleUndo(for:)` — undoing an undo redoes the
+    /// original action, so this never just empties out after one tap.
     @Published var pendingUndo: [[String: JSONValue]] = []
+    /// Whether tapping Undo right now would undo or redo — drives the
+    /// button's label.
+    @Published var pendingUndoDirection: UndoDirection = .undo
 }
