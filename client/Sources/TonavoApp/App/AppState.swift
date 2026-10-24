@@ -6,6 +6,7 @@ import Foundation
 final class AppState: ObservableObject {
     private static let speakRepliesKey = "speakRepliesEnabled"
     private static let selectedMicrophoneUIDKey = "selectedMicrophoneUID"
+    private static let timeZoneOverrideKey = "timeZoneOverride"
 
     @Published var isSignedIn = false
     @Published var history: [HistoryEntry] = []
@@ -34,8 +35,23 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(selectedMicrophoneUID, forKey: Self.selectedMicrophoneUIDKey) }
     }
 
+    /// An explicit IANA timezone the user picked in Settings, if any — `nil`
+    /// (the default) means auto-detect from the system every time, which is
+    /// what `effectiveTimeZoneIdentifier` does. The server needs to resolve
+    /// "Thursday" and decide what weekday a timestamp falls on in the
+    /// user's *actual* timezone, not UTC or a guess.
+    @Published var timeZoneOverride: String? {
+        didSet { UserDefaults.standard.set(timeZoneOverride, forKey: Self.timeZoneOverrideKey) }
+    }
+
+    /// What's actually sent to the server with every command.
+    var effectiveTimeZoneIdentifier: String {
+        timeZoneOverride ?? TimeZone.current.identifier
+    }
+
     init() {
         speakRepliesEnabled = UserDefaults.standard.bool(forKey: Self.speakRepliesKey)
         selectedMicrophoneUID = UserDefaults.standard.string(forKey: Self.selectedMicrophoneUIDKey)
+        timeZoneOverride = UserDefaults.standard.string(forKey: Self.timeZoneOverrideKey)
     }
 }

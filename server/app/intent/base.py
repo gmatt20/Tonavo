@@ -10,6 +10,12 @@ from app.schemas.actions import IntentResult
 
 class IntentParser(ABC):
     @abstractmethod
-    async def parse(self, transcript: str, calendar_context: dict) -> IntentResult:
-        """Map a final transcript + calendar context to a typed list of actions."""
+    async def parse(self, transcript: str, calendar_context: dict, user_timezone: str) -> IntentResult:
+        """Map a final transcript + calendar context to a typed list of actions.
+
+        user_timezone is an IANA name (e.g. "America/Los_Angeles") — resolving
+        "Thursday" or deciding what day a timestamp falls on has to happen in
+        the user's own timezone, not UTC or whatever timezone the model might
+        otherwise guess.
+        """
         raise NotImplementedError

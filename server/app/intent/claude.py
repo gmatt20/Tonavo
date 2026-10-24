@@ -1,5 +1,6 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from anthropic import AsyncAnthropic
 
@@ -15,8 +16,11 @@ of truth about the user's schedule — never guess at what's on it.
 Rules:
 - Only emit actions from the submit_actions tool's schema. Never invent new action types.
 - Resolve every relative time ("Thursday", "my 3pm", "after lunch") against the
-  provided calendar context and current time into absolute ISO 8601 timestamps.
-  Never pass through a relative phrase.
+  provided calendar context and the current time/timezone given below into
+  absolute ISO 8601 timestamps, in that same timezone. Never pass through a
+  relative phrase, and never compute today's weekday or a timezone conversion
+  yourself — use the weekday and local time exactly as given; that arithmetic
+  is handed to you precisely so it's never a source of error.
 - If a reference is ambiguous (e.g. "my 3pm" matches two events) or a time cannot
   be confidently resolved, set ambiguous=true, fill ambiguity_reason, and lower
   confidence instead of guessing.
@@ -67,10 +71,10 @@ class ClaudeIntentParser(IntentParser):
     def __init__(self) -> None:
         self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 
-    async def parse(self, transcript: str, calendar_context: dict) -> IntentResult:
-        now = datetime.now(timezone.utc).isoformat()
+    async def parse(self, transcript: str, calendar_context: dict, user_timezone: str) -> IntentResult:
         user_content = (
-            f"Current time (UTC): {now}\n"
+            f"Current time: {_current_time_grounding(user_timezone)}\n"
+            f"User's timezone: {user_timezone}\n"
             f"Calendar context: {json.dumps(calendar_context, default=str)}\n"
             f"Transcript: {transcript}"
         )
@@ -88,6 +92,22 @@ class ClaudeIntentParser(IntentParser):
         parsed = _ActionsInput.model_validate(tool_use.input)
         reply = parsed.reply or _fallback_reply(parsed.actions)
         return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply)
+
+
+def _current_time_grounding(user_timezone: str) -> str:
+    """An explicit, spelled-out "what time is it right now" string, weekday
+    included — the model must never be left to compute a weekday or a
+    timezone conversion itself from a bare timestamp. That's exactly the
+    kind of arithmetic it gets wrong, especially right around a day
+    boundary, which is how a resolved date once landed on the wrong weekday
+    entirely. Falls back to UTC for a malformed/unrecognized IANA name
+    rather than failing the whole command over it.
+    """
+    try:
+        zone = ZoneInfo(user_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    return datetime.now(zone).strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
 
 
 def _fallback_reply(actions: list[Action]) -> str:

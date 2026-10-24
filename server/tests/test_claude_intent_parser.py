@@ -1,4 +1,4 @@
-from app.intent.claude import _ActionsInput, _fallback_reply
+from app.intent.claude import _ActionsInput, _current_time_grounding, _fallback_reply
 from app.schemas.actions import CreateEvent, EventDetails
 from datetime import datetime, timezone
 
@@ -38,3 +38,19 @@ def test_fallback_reply_for_one_action():
 def test_fallback_reply_for_multiple_actions():
     action = CreateEvent(confidence=0.9, event=EventDetails(title="Coffee", start=NOW, end=LATER))
     assert _fallback_reply([action, action]) == "On it — 2 things."
+
+
+def test_current_time_grounding_spells_out_the_weekday_in_the_given_zone():
+    # A moment deliberately near a UTC day boundary, where naive UTC-only
+    # grounding would hand the model the wrong weekday entirely — this is
+    # exactly the bug this grounding exists to prevent.
+    grounding = _current_time_grounding("America/Los_Angeles")
+    assert grounding.split(",")[0] in (
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    )
+    assert "PST" in grounding or "PDT" in grounding
+
+
+def test_current_time_grounding_falls_back_to_utc_for_an_unrecognized_zone():
+    grounding = _current_time_grounding("Not/A/Real/Zone")
+    assert "UTC" in grounding

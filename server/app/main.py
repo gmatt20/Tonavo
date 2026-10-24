@@ -151,12 +151,19 @@ async def voice_session(ws: WebSocket) -> None:
     transcript/action events back out.
 
     First client message must be {"access_token": "<supabase session token>",
-    "speak_replies": bool}. Every message after that is a raw audio chunk
-    until the client sends the sentinel text message "__end__".
+    "speak_replies": bool, "timezone": "<IANA name, e.g. America/Los_Angeles>"}.
+    Every message after that is a raw audio chunk until the client sends the
+    sentinel text message "__end__".
     """
     await ws.accept()
     handshake = await ws.receive_json()
     speak_replies = bool(handshake.get("speak_replies", False))
+    # Resolving "Thursday" or deciding what weekday a timestamp falls on has
+    # to happen in the user's own timezone — UTC (the only thing the server
+    # otherwise knows) is wrong for this the moment someone isn't in it.
+    # Validated against a real zone at the intent parser, not here; an
+    # unrecognized name just falls back to UTC rather than failing the call.
+    user_timezone = str(handshake.get("timezone") or "UTC")
 
     try:
         user = await _authenticate(handshake.get("access_token", ""))
@@ -203,7 +210,7 @@ async def voice_session(ws: WebSocket) -> None:
     speculative_audio: asyncio.Task[bytes] | None = None
     try:
         await ws.send_json({"type": "status", "message": "Checking your calendar…"})
-        intent_result = await _intent_parser.parse(transcript, calendar_context)
+        intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone)
         # Start speaking the model's optimistic reply now, concurrently with
         # actually applying the actions (real Google Calendar API calls) —
         # by the time that finishes, the audio is often already synthesized

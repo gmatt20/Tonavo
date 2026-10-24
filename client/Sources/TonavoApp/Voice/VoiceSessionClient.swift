@@ -33,6 +33,9 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     /// isn't the last message to expect in that case.
     private var expectsSpeech = false
     private var isConnected = false
+    /// IANA name (e.g. "America/Los_Angeles") the server grounds date
+    /// resolution in — see `AppState.effectiveTimeZoneIdentifier`.
+    private var timeZoneIdentifier = "UTC"
 
     init(serverURL: URL = ServerConfig.voiceWebSocketURL) {
         self.serverURL = serverURL
@@ -40,9 +43,10 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
     }
 
-    func start(accessToken: String, speakRepliesEnabled: Bool) {
+    func start(accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String) {
         pendingAccessToken = accessToken
         expectsSpeech = speakRepliesEnabled
+        self.timeZoneIdentifier = timeZoneIdentifier
         let task = urlSession.webSocketTask(with: serverURL)
         self.task = task
         task.resume()
@@ -77,7 +81,7 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     ) {
         isConnected = true
         guard let accessToken = pendingAccessToken else { return }
-        sendJSON(["access_token": accessToken, "speak_replies": expectsSpeech])
+        sendJSON(["access_token": accessToken, "speak_replies": expectsSpeech, "timezone": timeZoneIdentifier])
         receiveLoop()
         onConnected?()
     }

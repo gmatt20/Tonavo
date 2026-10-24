@@ -179,7 +179,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await self?.fail(message, for: client) }
         }
         session = client
-        client.start(accessToken: accessToken, speakRepliesEnabled: appState.speakRepliesEnabled)
+        client.start(
+            accessToken: accessToken,
+            speakRepliesEnabled: appState.speakRepliesEnabled,
+            timeZoneIdentifier: appState.effectiveTimeZoneIdentifier
+        )
     }
 
     private func startMic(for client: VoiceSessionClient?) {
