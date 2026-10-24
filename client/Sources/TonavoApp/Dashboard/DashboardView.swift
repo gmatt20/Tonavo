@@ -123,11 +123,28 @@ struct DashboardView: View {
             } else if previewDays.count <= 14 {
                 CalendarWeekTimeline(days: previewDays)
             } else if previewDays.count <= 45 {
-                CalendarMonthGrid(monthStart: appState.focusWindowStart, events: appState.previewEvents)
+                CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents)
             } else {
-                CalendarYearGrid(yearStart: appState.focusWindowStart, events: appState.previewEvents)
+                CalendarYearGrid(yearStart: displayWindow.start, events: appState.previewEvents)
             }
         }
+    }
+
+    /// `focusWindowStart`/`End` nudged inward, away from their own exact
+    /// boundaries. The server computes those boundaries as precise UTC
+    /// instants with no idea what timezone the user is actually in — UTC
+    /// midnight for "November 1" is still the evening of October 31 in any
+    /// timezone west of Greenwich. Reading "which day/month/year" straight
+    /// off a boundary is fragile right at that edge (the whole month grid
+    /// would render for October, with every real November event invisible
+    /// because it falls outside that grid entirely); reading it from a
+    /// point nudged safely inward is not. Capped at half the window's own
+    /// span so a very short window can't have its ends cross.
+    private var displayWindow: (start: Date, end: Date) {
+        let start = appState.focusWindowStart
+        let end = appState.focusWindowEnd
+        let nudge = min(43_200, end.timeIntervalSince(start) / 2)
+        return (start.addingTimeInterval(nudge), end.addingTimeInterval(-nudge))
     }
 
     /// Every day in the focus window, each carrying just the events that
@@ -135,9 +152,9 @@ struct DashboardView: View {
     /// the middle of a busy week still shows up as its own column.
     private var previewDays: [CalendarPreviewDay] {
         let calendar = Calendar.current
-        let start = calendar.startOfDay(for: appState.focusWindowStart)
+        let start = calendar.startOfDay(for: displayWindow.start)
         let end = max(
-            appState.focusWindowEnd, calendar.date(byAdding: .day, value: 1, to: start) ?? start)
+            displayWindow.end, calendar.date(byAdding: .day, value: 1, to: start) ?? start)
 
         var days: [CalendarPreviewDay] = []
         var cursor = start
@@ -158,10 +175,10 @@ struct DashboardView: View {
     /// wide the current focus window actually is.
     private var focusWindowLabel: String {
         let calendar = Calendar.current
-        let start = appState.focusWindowStart
-        let end = appState.focusWindowEnd
+        let start = displayWindow.start
+        let end = displayWindow.end
 
-        if end.timeIntervalSince(start) <= 86400 {
+        if appState.focusWindowEnd.timeIntervalSince(appState.focusWindowStart) <= 86400 {
             if calendar.isDateInToday(start) { return "Today" }
             return start.formatted(.dateTime.weekday(.wide).month(.wide).day())
         }
