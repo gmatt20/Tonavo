@@ -8,12 +8,9 @@ struct OnboardingHotkeyAccessView: View {
     var body: some View {
         OnboardingStepLayout(
             number: 5, title: "Ready from any app.",
-            detail: "Give your shortcut permission to reach Tonavo while you’re working somewhere else.", onBack: onBack
+            detail: "Allow Input Monitoring so your shortcut can reach Tonavo while you’re working somewhere else.", onBack: onBack
         ) {
-            Text("Tonavo observes modifier-key changes to recognize your shortcut outside the app, without recording what you type. Existing global-input access is recognized; otherwise, macOS Accessibility access enables the shortcut.")
-                .font(Theme.TypeScale.body)
-                .foregroundStyle(.secondary)
-            Text("You don’t need to enable Input Monitoring separately for this shortcut.")
+            Text("Tonavo listens for modifier-key changes to recognize your shortcut. It doesn’t read ordinary keystrokes or record what you type.")
                 .font(Theme.TypeScale.body)
                 .foregroundStyle(.secondary)
 
@@ -25,14 +22,19 @@ struct OnboardingHotkeyAccessView: View {
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             } else {
-                Text("Allow Tonavo in System Settings → Privacy & Security → Accessibility. We’ll check again when you return. If macOS asks you to reopen Tonavo, your setup progress will be saved.")
+                Text("Turn on Tonavo in System Settings → Privacy & Security → Input Monitoring. We’ll check again when you return. If macOS asks you to quit and reopen Tonavo, your setup progress will be saved.")
                     .font(Theme.TypeScale.body)
                 Button("Allow shortcut access", action: permissions.requestHotkey)
                     .buttonStyle(.glassProminent)
                     .tint(Theme.jade)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
-                Button("Open Accessibility Settings", action: permissions.openHotkeySettings)
+                Button("Open Input Monitoring Settings", action: permissions.openHotkeySettings)
+                    .buttonStyle(.glass)
+                Text("If Tonavo isn’t listed, click + in Input Monitoring and add the app shown in Finder.")
+                    .font(Theme.TypeScale.body)
+                    .foregroundStyle(.secondary)
+                Button("Show Tonavo in Finder", action: permissions.revealApplication)
                     .buttonStyle(.glass)
             }
             if let error = permissions.settingsError {

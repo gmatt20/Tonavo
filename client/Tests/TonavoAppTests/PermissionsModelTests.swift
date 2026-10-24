@@ -70,6 +70,18 @@ struct PermissionsModelTests {
         #expect(!model.hotkeyGranted)
     }
 
+    @Test func missingAppCanBeRevealedWithoutClaimingPermissionWasGranted() {
+        var revealed = false
+        let model = PermissionsModel(services: PermissionServices(
+            microphoneStatus: { .authorized }, requestMicrophone: {},
+            hotkeyAccess: { false }, requestHotkeyAccess: {}, openSettings: { _ in true },
+            revealApplication: { revealed = true }
+        ))
+        model.revealApplication()
+        #expect(revealed)
+        #expect(!model.hotkeyGranted)
+    }
+
     @Test func settingsTargetsTheRightPermissionAndHandlesLaunchFailure() {
         var panes: [String] = []
         let model = PermissionsModel(services: PermissionServices(
@@ -78,7 +90,7 @@ struct PermissionsModelTests {
         ))
         model.openMicrophoneSettings()
         model.openHotkeySettings()
-        #expect(panes == ["Privacy_Microphone", "Privacy_Accessibility"])
+        #expect(panes == ["Privacy_Microphone", "Privacy_ListenEvent"])
         #expect(model.settingsError != nil)
     }
 }

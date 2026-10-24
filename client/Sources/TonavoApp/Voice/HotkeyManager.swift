@@ -19,14 +19,11 @@ import AppKit
 ///   "press twice to close" becomes a race that only sometimes works. See
 ///   `handleContinuablePress`.
 ///
-/// Uses Accessibility trust for the NSEvent global monitor. Only modifier
-/// changes are observed; no separate Input Monitoring request is made.
+/// Uses Input Monitoring for a read-only global modifier event tap.
+/// Foreground modifier events are handled by a local NSEvent monitor.
 ///
-/// Runs both a global and a local event monitor: `addGlobalMonitorForEvents`
-/// only ever fires for *other* apps — AppKit documents it as never
-/// delivering events meant for the monitoring app itself — so without the
-/// local monitor too, the hotkey would silently stop working the moment
-/// Tonavo's own window is frontmost.
+/// The global tap ignores foreground events, leaving those to the local
+/// monitor. Neither path consumes events or reads ordinary keystrokes.
 @MainActor
 final class HotkeyManager {
     var onRecordingStart: (() -> Void)?
@@ -64,17 +61,15 @@ final class HotkeyManager {
     private var isRecording = false
     private var lastPressAt: Date?
     private var pendingContinue: Task<Void, Never>?
-    private var globalMonitor: Any?
+    private lazy var globalMonitor = GlobalModifierMonitor { [weak self] event in
+        self?.handle(event)
+    }
     private var localMonitor: Any?
 
     func start() {
         // Idempotent: returning from System Settings can install the missing
         // global monitor while keeping the foreground shortcut alive.
-        if globalMonitor == nil {
-            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-                MainActor.assumeIsolated { self?.handle(event) }
-            }
-        }
+        globalMonitor.start()
         if localMonitor == nil {
             localMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
                 MainActor.assumeIsolated { self?.handle(event) }
@@ -84,9 +79,8 @@ final class HotkeyManager {
     }
 
     func stop() {
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        globalMonitor.stop()
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        globalMonitor = nil
         localMonitor = nil
         pendingContinue?.cancel()
         pendingContinue = nil

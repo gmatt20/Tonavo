@@ -9,6 +9,7 @@ struct PermissionServices {
     var hotkeyAccess: @MainActor () -> Bool
     var requestHotkeyAccess: @MainActor () -> Void
     var openSettings: @MainActor (_ pane: String) -> Bool
+    var revealApplication: @MainActor () -> Void = {}
 
     static let live = PermissionServices(
         microphoneStatus: { MicrophonePermission(AVCaptureDevice.authorizationStatus(for: .audio)) },
@@ -18,6 +19,9 @@ struct PermissionServices {
         openSettings: { pane in
             guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return false }
             return NSWorkspace.shared.open(url)
+        },
+        revealApplication: {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
         }
     )
 

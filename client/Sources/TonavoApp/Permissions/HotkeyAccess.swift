@@ -1,16 +1,12 @@
-// The legacy C header exports its read-only prompt key as a mutable global.
-@preconcurrency import ApplicationServices
+import CoreGraphics
 
-/// Check existing global-input access before asking for Accessibility trust.
-/// The current NSEvent implementation never requests Input Monitoring.
+/// Input Monitoring supports read-only event taps inside App Sandbox.
+/// Accessibility's trust prompt is not the sandboxed app's request path.
 @MainActor
 enum HotkeyAccess {
-    static var isGranted: Bool {
-        AXIsProcessTrusted() || CGPreflightListenEventAccess()
-    }
+    static var isGranted: Bool { CGPreflightListenEventAccess() }
 
     static func request() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        _ = CGRequestListenEventAccess()
     }
 }

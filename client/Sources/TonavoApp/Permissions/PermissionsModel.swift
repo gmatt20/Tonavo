@@ -43,7 +43,11 @@ final class PermissionsModel: ObservableObject {
     }
 
     func openHotkeySettings() {
-        openSettings("Privacy_Accessibility")
+        openSettings("Privacy_ListenEvent")
+    }
+
+    func revealApplication() {
+        services.revealApplication()
     }
 
     private func openSettings(_ pane: String) {
