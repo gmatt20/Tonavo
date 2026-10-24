@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class AppState: ObservableObject {
     private static let speakRepliesKey = "speakRepliesEnabled"
+    private static let selectedMicrophoneUIDKey = "selectedMicrophoneUID"
 
     @Published var isSignedIn = false
     @Published var history: [HistoryEntry] = []
@@ -24,7 +25,17 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(speakRepliesEnabled, forKey: Self.speakRepliesKey) }
     }
 
+    /// The Core Audio device UID the user explicitly picked in Settings, if
+    /// any — `nil` means "no preference," which `AudioCapture` treats as
+    /// "use the built-in mic," never a Bluetooth device by default. Stored
+    /// by UID, not Core Audio's numeric device id, since that id isn't
+    /// stable across reboots/reconnects.
+    @Published var selectedMicrophoneUID: String? {
+        didSet { UserDefaults.standard.set(selectedMicrophoneUID, forKey: Self.selectedMicrophoneUIDKey) }
+    }
+
     init() {
         speakRepliesEnabled = UserDefaults.standard.bool(forKey: Self.speakRepliesKey)
+        selectedMicrophoneUID = UserDefaults.standard.string(forKey: Self.selectedMicrophoneUIDKey)
     }
 }

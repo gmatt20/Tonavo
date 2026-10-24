@@ -194,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.onLevels = { [weak self] levels in
             Task { @MainActor in self?.overlay.model.audioLevels = levels }
         }
-        try? audio.start()
+        try? audio.start(preferredDeviceUID: appState.selectedMicrophoneUID)
     }
 
     private func fail(_ message: String, for client: VoiceSessionClient?) async {
