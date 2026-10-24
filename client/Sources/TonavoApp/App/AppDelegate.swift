@@ -11,6 +11,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let speechOutput = SpeechOutputService()
     private let appState = AppState()
     private var mainWindow: MainWindowController!
+    private let onboarding = OnboardingProgress()
+    private lazy var onboardingWindow = OnboardingWindowController { [weak self] in
+        self?.finishWelcome()
+    }
+    private var isRestoringSession = true
     private var session: VoiceSessionClient?
     private var conversation = WidgetConversation()
     /// Which `appState.history` entry the overlay's own inline Undo button
@@ -19,9 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var currentHistoryEntryID: UUID?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // The dashboard is the app's primary presence now (Dock icon, opens
-        // on launch); the menu bar hotkey/status item remains a feature
-        // alongside it, not the app's only interface.
+        // Restore the saved session before choosing the first window, so
+        // existing users don't briefly see first-run setup on every launch.
         NSApp.setActivationPolicy(.regular)
         mainWindow = MainWindowController(
             appState: appState,
@@ -30,8 +34,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onDeleteHistoryEntry: { [weak self] entryID in self?.deleteHistoryEntry(entryID) },
             onClearHistory: { [weak self] in self?.clearHistory() }
         )
-        mainWindow.show()
-
         setUpStatusItem()
         speechOutput.onLevels = { [weak self] levels in
             Task { @MainActor in self?.overlay.model.audioLevels = levels }
@@ -68,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.start()
         Task {
             await refreshSignInStatus()
+            onboarding.prepareForLaunch(isSignedIn: appState.isSignedIn)
+            isRestoringSession = false
+            showPrimaryWindow()
             refreshTodaysPreview()
             refreshHistory()
         }
@@ -84,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { mainWindow.show() }
+        if !flag { showPrimaryWindow() }
         return true
     }
 
@@ -100,6 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(openWindow)
+        let setup = NSMenuItem(title: "Set Up Tonavo…", action: #selector(showOnboarding), keyEquivalent: "")
+        setup.target = self
+        menu.addItem(setup)
         menu.addItem(signIn)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Tonavo", action: #selector(quit), keyEquivalent: "q"))
@@ -110,6 +118,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openMainWindow() {
+        showPrimaryWindow()
+    }
+
+    private func showPrimaryWindow() {
+        guard !isRestoringSession else { return }
+        if onboarding.shouldShowWelcome {
+            onboardingWindow.show()
+        } else {
+            mainWindow.show()
+        }
+    }
+
+    @objc private func showOnboarding() {
+        onboardingWindow.show()
+    }
+
+    private func finishWelcome() {
+        onboarding.finishWelcome()
+        onboardingWindow.hide()
+        // Until the account screen lands in the next stage, keep the real
+        // dashboard's existing Google sign-in available after the welcome.
         mainWindow.show()
     }
 
