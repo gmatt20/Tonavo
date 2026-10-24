@@ -9,8 +9,9 @@ from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAcc
 from app.intent.claude import ClaudeIntentParser
 from app.routes.auth import router as auth_router
 from app.routes.speak import router as speak_router
+from app.schemas.actions import ActionType
 from app.stt.deepgram import DeepgramTranscriber
-from app.validator import ActionValidator
+from app.validator import ActionValidator, ValidationStatus
 
 app = FastAPI(title="Tonavo server")
 app.include_router(auth_router)
@@ -23,6 +24,11 @@ _validator = ActionValidator()
 # or "next Thursday" against the user's real calendar.
 _CONTEXT_WINDOW_PAST = timedelta(days=1)
 _CONTEXT_WINDOW_FUTURE = timedelta(days=14)
+
+# Action types that actually write to the calendar. find_free_time and
+# query_schedule only ever read it, so a validator "ok" for those means
+# nothing more needs to happen here.
+_WRITE_ACTIONS = {ActionType.CREATE_EVENT, ActionType.UPDATE_EVENT, ActionType.DELETE_EVENT, ActionType.BLOCK_TIME}
 
 
 @app.get("/health")

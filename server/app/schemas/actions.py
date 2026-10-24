@@ -3,6 +3,12 @@
 Every action carries resolved absolute times (never raw "Thursday"), target event
 IDs where applicable, and a confidence/ambiguity flag so the validator and client
 know when to ask the user instead of acting silently.
+
+Bulk operations ("cancel all my standups") need no special field: the model
+already returns a list of actions per command, so it just emits one action per
+matching event using the calendar context it was given — safer than a single
+"apply to all" flag too, since each one still carries its own confidence and
+destructive-confirmation independently.
 """
 
 from datetime import datetime
@@ -14,11 +20,31 @@ from pydantic import BaseModel, Field
 
 class ActionType(str, Enum):
     CREATE_EVENT = "create_event"
-    MOVE_EVENT = "move_event"
+    UPDATE_EVENT = "update_event"
     DELETE_EVENT = "delete_event"
     BLOCK_TIME = "block_time"
     FIND_FREE_TIME = "find_free_time"
     QUERY_SCHEDULE = "query_schedule"
+
+
+class EventDetails(BaseModel):
+    """Mirrors the Google Calendar event fields we let the model set. Shared
+    by every action that creates or changes an event — one place to extend
+    as Google Calendar's own capabilities grow, instead of duplicating
+    fields like recurrence or color across each action type separately.
+    """
+
+    title: str
+    start: datetime
+    end: datetime
+    recurrence: str | None = Field(
+        default=None,
+        description='RRULE string for a repeating event, e.g. "RRULE:FREQ=WEEKLY;BYDAY=MO,WE". Omit for a one-time event.',
+    )
+    color_id: str | None = Field(
+        default=None,
+        description='Google Calendar\'s predefined event color, "1" through "11". Omit to use the calendar default.',
+    )
 
 
 class ActionBase(BaseModel):
@@ -31,17 +57,20 @@ class ActionBase(BaseModel):
 
 class CreateEvent(ActionBase):
     type: Literal[ActionType.CREATE_EVENT] = ActionType.CREATE_EVENT
-    title: str
-    start: datetime
-    end: datetime
+    event: EventDetails
     is_destructive: Literal[False] = False
 
 
-class MoveEvent(ActionBase):
-    type: Literal[ActionType.MOVE_EVENT] = ActionType.MOVE_EVENT
+class UpdateEvent(ActionBase):
+    """Reschedule, recolor, or both — new_start/new_end and color_id are each
+    optional so a pure recolor doesn't require a time change.
+    """
+
+    type: Literal[ActionType.UPDATE_EVENT] = ActionType.UPDATE_EVENT
     event_id: str
-    new_start: datetime
-    new_end: datetime
+    new_start: datetime | None = None
+    new_end: datetime | None = None
+    color_id: str | None = None
     is_destructive: Literal[False] = False
 
 
@@ -53,9 +82,7 @@ class DeleteEvent(ActionBase):
 
 class BlockTime(ActionBase):
     type: Literal[ActionType.BLOCK_TIME] = ActionType.BLOCK_TIME
-    title: str
-    start: datetime
-    end: datetime
+    event: EventDetails
     is_destructive: Literal[False] = False
 
 
@@ -75,7 +102,7 @@ class QuerySchedule(ActionBase):
 
 
 Action = Annotated[
-    CreateEvent | MoveEvent | DeleteEvent | BlockTime | FindFreeTime | QuerySchedule,
+    CreateEvent | UpdateEvent | DeleteEvent | BlockTime | FindFreeTime | QuerySchedule,
     Field(discriminator="type"),
 ]
 

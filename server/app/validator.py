@@ -6,7 +6,7 @@ from enum import Enum
 
 from pydantic import BaseModel
 
-from app.schemas.actions import Action, DeleteEvent, MoveEvent
+from app.schemas.actions import Action, DeleteEvent, UpdateEvent
 
 
 class ValidationStatus(str, Enum):
@@ -30,7 +30,7 @@ class ActionValidator:
                 reason=action.ambiguity_reason or "Ambiguous reference.",
             )
 
-        if isinstance(action, (MoveEvent, DeleteEvent)) and action.event_id not in existing_event_ids:
+        if isinstance(action, (UpdateEvent, DeleteEvent)) and action.event_id not in existing_event_ids:
             return ValidatedAction(
                 action=action,
                 status=ValidationStatus.REJECTED,

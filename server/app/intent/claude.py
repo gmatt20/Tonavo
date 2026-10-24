@@ -19,6 +19,15 @@ Rules:
   be confidently resolved, set ambiguous=true, fill ambiguity_reason, and lower
   confidence instead of guessing.
 - delete_event is always destructive; every other action type is not.
+- create_event and block_time take an "event" object. Set recurrence to an RRULE
+  string (e.g. "RRULE:FREQ=WEEKLY;BYDAY=MO,WE") only for a repeating event, and
+  color_id to one of Google Calendar's ids "1"-"11" only if the user names a color.
+  Leave both unset otherwise.
+- update_event changes an existing event: set new_start/new_end to reschedule and/or
+  color_id to recolor. Only include the fields that are actually changing.
+- For a command that refers to several events at once (e.g. "cancel all my standups
+  today", "move my 1:1s to 3pm"), emit one action per matching event from the
+  calendar context — do not invent a single bulk action.
 """
 
 class _ActionsInput(BaseModel):

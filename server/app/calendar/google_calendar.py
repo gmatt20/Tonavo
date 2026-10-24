@@ -9,11 +9,26 @@ from googleapiclient.discovery import build
 
 from app.auth.google_tokens import get_refresh_token
 from app.calendar.credentials import credentials_from_refresh_token
-from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, MoveEvent
+from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
 
 
 class NoLinkedGoogleAccount(Exception):
     """Raised when a user has no stored Google refresh token yet."""
+
+
+def _event_body(details: EventDetails) -> dict:
+    body: dict = {
+        "summary": details.title,
+        "start": {"dateTime": details.start.isoformat()},
+        "end": {"dateTime": details.end.isoformat()},
+    }
+    if details.recurrence:
+        # Google's Event resource takes recurrence as a list of RRULE/EXRULE/
+        # RDATE/EXDATE lines, even for a single rule.
+        body["recurrence"] = [details.recurrence]
+    if details.color_id:
+        body["colorId"] = details.color_id
+    return body
 
 
 class GoogleCalendarClient:
@@ -45,48 +60,40 @@ class GoogleCalendarClient:
     def apply(self, action: Action) -> dict:
         """Apply a validated action and return enough info to undo it."""
         match action:
-            case CreateEvent():
+            case CreateEvent() | BlockTime():
                 created = self._service.events().insert(
                     calendarId=self._calendar_id,
-                    body={
-                        "summary": action.title,
-                        "start": {"dateTime": action.start.isoformat()},
-                        "end": {"dateTime": action.end.isoformat()},
-                    },
+                    body=_event_body(action.event),
                 ).execute()
                 return {"undo": {"type": "delete_event", "event_id": created["id"]}}
 
-            case BlockTime():
-                created = self._service.events().insert(
-                    calendarId=self._calendar_id,
-                    body={
-                        "summary": action.title,
-                        "start": {"dateTime": action.start.isoformat()},
-                        "end": {"dateTime": action.end.isoformat()},
-                    },
-                ).execute()
-                return {"undo": {"type": "delete_event", "event_id": created["id"]}}
-
-            case MoveEvent():
+            case UpdateEvent():
                 before = self._service.events().get(
                     calendarId=self._calendar_id, eventId=action.event_id
                 ).execute()
+
+                patch_body: dict = {}
+                if action.new_start is not None:
+                    patch_body["start"] = {"dateTime": action.new_start.isoformat()}
+                if action.new_end is not None:
+                    patch_body["end"] = {"dateTime": action.new_end.isoformat()}
+                if action.color_id is not None:
+                    patch_body["colorId"] = action.color_id
+
                 self._service.events().patch(
                     calendarId=self._calendar_id,
                     eventId=action.event_id,
-                    body={
-                        "start": {"dateTime": action.new_start.isoformat()},
-                        "end": {"dateTime": action.new_end.isoformat()},
-                    },
+                    body=patch_body,
                 ).execute()
-                return {
-                    "undo": {
-                        "type": "move_event",
-                        "event_id": action.event_id,
-                        "new_start": before["start"]["dateTime"],
-                        "new_end": before["end"]["dateTime"],
-                    }
-                }
+
+                undo: dict = {"type": "update_event", "event_id": action.event_id}
+                if action.new_start is not None:
+                    undo["new_start"] = before["start"]["dateTime"]
+                if action.new_end is not None:
+                    undo["new_end"] = before["end"]["dateTime"]
+                if action.color_id is not None:
+                    undo["color_id"] = before.get("colorId")
+                return {"undo": undo}
 
             case DeleteEvent():
                 before = self._service.events().get(
