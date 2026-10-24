@@ -14,7 +14,8 @@ final class AudioCapture {
     var onLevels: (([Float]) -> Void)?
     static let levelBandCount = 5
 
-    private let engine = AVAudioEngine()
+    /// A fresh engine every session, deliberately — see `selectInputDevice`.
+    private var engine: AVAudioEngine?
     private let targetFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16,
         sampleRate: 16000,
@@ -37,12 +38,28 @@ final class AudioCapture {
         guard !isRunning else { return }
         isRunning = true
 
-        selectInputDevice(preferredUID: preferredDeviceUID)
+        // A fresh AVAudioEngine, not a long-lived one reused across
+        // sessions: setting the Core Audio input device by hand
+        // (kAudioOutputUnitProperty_CurrentDevice) only reliably takes
+        // hold on an audio unit that has never yet been initialized. A
+        // reused engine's input node is already initialized from
+        // whatever device a *previous* session picked, so this call can
+        // silently fail to switch, or catch the hardware mid-transition
+        // — which is exactly what produced both "still hears AirPods
+        // despite Built-in being selected" and a hard Core Audio crash
+        // (a tap created against a format that stopped matching the
+        // hardware once the real device switch caught up a moment
+        // later: "Failed to create tap due to format mismatch").
+        let engine = AVAudioEngine()
+        self.engine = engine
+
+        selectInputDevice(on: engine, preferredUID: preferredDeviceUID)
 
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
             isRunning = false
+            self.engine = nil
             throw NSError(domain: "AudioCapture", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Could not create audio converter for input format \(inputFormat)"
             ])
@@ -86,15 +103,17 @@ final class AudioCapture {
         } catch {
             isRunning = false
             input.removeTap(onBus: 0)
+            self.engine = nil
             throw error
         }
     }
 
     func stop() {
-        guard isRunning else { return }
+        guard isRunning, let engine else { return }
         isRunning = false
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        self.engine = nil
     }
 
     /// Bluetooth headsets like AirPods only expose a microphone over HFP, a
@@ -108,7 +127,7 @@ final class AudioCapture {
     /// it too. Falls back to the system default if neither the preferred
     /// device nor a built-in mic can be found (e.g. a Mac mini/Studio with
     /// nothing connected).
-    private func selectInputDevice(preferredUID: String?) {
+    private func selectInputDevice(on engine: AVAudioEngine, preferredUID: String?) {
         let resolvedID = preferredUID.flatMap(AudioDeviceLister.deviceID(forUID:)) ?? AudioDeviceLister.builtInInputDeviceID()
         guard var deviceID = resolvedID, let audioUnit = engine.inputNode.audioUnit else { return }
         AudioUnitSetProperty(
