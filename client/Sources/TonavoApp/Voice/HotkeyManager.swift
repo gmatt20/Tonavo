@@ -3,18 +3,21 @@ import AppKit
 /// Global push-to-talk gesture on Right Option:
 /// - idle: double-press to start listening.
 /// - listening: a single press stops and sends what was said.
-/// - working (processing) or showing a finished result: a single press
-///   continues the exchange (cancel-and-restart while working, "speak
-///   again" once a result is shown); a double press exits/dismisses the
-///   overlay outright, from either state.
+/// - working (processing), the reply is actively being spoken aloud, or a
+///   finished result is already showing: a single press continues the
+///   exchange — cancel-and-restart while working or speaking (barge-in,
+///   like interrupting a phone call), "speak again" once a result is just
+///   sitting there quietly; a double press exits/dismisses the overlay
+///   outright, from any of these.
 ///
-///   These two states share one disambiguation path on purpose. A lone
+///   These states all share one disambiguation path on purpose. A lone
 ///   press can't act immediately — it has to wait out the window in case a
 ///   second press arrives to upgrade it to "exit" instead — and a reply
-///   can flip from working to result mid-gesture, so a double-press-to-exit
-///   where the first tap happens to land during working must behave
-///   exactly like one that lands during result, or "press twice to close"
-///   becomes a race that only sometimes works. See `handleContinuablePress`.
+///   can flip from working to speaking to result mid-gesture, so a
+///   double-press-to-exit where the first tap happens to land during one of
+///   them must behave exactly like one that lands during another, or
+///   "press twice to close" becomes a race that only sometimes works. See
+///   `handleContinuablePress`.
 ///
 /// Requires Input Monitoring permission (System Settings -> Privacy &
 /// Security -> Input Monitoring) since this is a global key monitor.
@@ -40,10 +43,15 @@ final class HotkeyManager {
     /// of starting a fresh double-press count? Owned by whoever tracks
     /// overlay state, since this manager only knows about key events.
     var isShowingResult: (() -> Bool)?
-    /// Asked on every lone press while idle: is the server still processing
-    /// a just-sent command? Treated the same as `isShowingResult` for
-    /// double-press purposes — see the type-level doc comment.
-    var isWorking: (() -> Bool)?
+    /// Asked on every lone press while idle: is there something active
+    /// right now that a continuing press should cancel first — the server
+    /// still processing a just-sent command, or the reply actively being
+    /// spoken aloud — rather than just layering a fresh recording on top of
+    /// it? Treated the same as `isShowingResult` for double-press purposes,
+    /// but routes the single-press "continue" outcome through
+    /// `onCancelAndRestart` instead of `onRecordingStart` — see the
+    /// type-level doc comment.
+    var shouldCancelAndRestart: (() -> Bool)?
 
     private let pushToTalkKeyCode: UInt16 = 0x3D // Right Option
     private let doublePressWindow: TimeInterval = 0.4
@@ -94,9 +102,9 @@ final class HotkeyManager {
             return
         }
 
-        let wasWorking = isWorking?() == true
-        if wasWorking || isShowingResult?() == true {
-            handleContinuablePress(wasWorking: wasWorking)
+        let shouldCancel = shouldCancelAndRestart?() == true
+        if shouldCancel || isShowingResult?() == true {
+            handleContinuablePress(shouldCancelAndRestart: shouldCancel)
             return
         }
 
@@ -110,13 +118,13 @@ final class HotkeyManager {
         }
     }
 
-    /// While working or showing a result, a single press should continue
-    /// the exchange and a double press should dismiss — the opposite
-    /// weighting from starting fresh. So a lone press can't act
+    /// While working, speaking, or showing a result, a single press should
+    /// continue the exchange and a double press should dismiss — the
+    /// opposite weighting from starting fresh. So a lone press can't act
     /// immediately: it waits out the window in case a second press arrives
-    /// to upgrade it to a dismiss instead. `wasWorking` picks which
-    /// "continue" action fires if no second press shows up.
-    private func handleContinuablePress(wasWorking: Bool) {
+    /// to upgrade it to a dismiss instead. `shouldCancelAndRestart` picks
+    /// which "continue" action fires if no second press shows up.
+    private func handleContinuablePress(shouldCancelAndRestart: Bool) {
         if pendingContinue != nil {
             // Second press within the window: cancel the pending continue
             // action and exit instead.
@@ -132,7 +140,7 @@ final class HotkeyManager {
             guard !Task.isCancelled else { return }
             self.pendingContinue = nil
             self.isRecording = true
-            if wasWorking {
+            if shouldCancelAndRestart {
                 self.onCancelAndRestart?()
             } else {
                 self.onRecordingStart?()
