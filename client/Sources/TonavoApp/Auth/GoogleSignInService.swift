@@ -30,6 +30,12 @@ final class GoogleSignInService {
         try? await currentAccessToken()
     }
 
+    /// The SDK removes the local Keychain session before contacting its
+    /// logout endpoint. A network failure must not prevent local sign-out.
+    func signOut() async {
+        try? await auth.signOut(scope: .local)
+    }
+
     /// Launches the system sign-in sheet. Returns the Supabase access token
     /// (for our server's websocket) and Google's refresh token (to hand to
     /// POST /auth/google-token so the server can act on the Calendar later).

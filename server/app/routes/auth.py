@@ -1,9 +1,9 @@
-"""The one auth endpoint the client needs: hand over the Google refresh token
-it got from Supabase after signing in, once, so the server can act on the
-user's Calendar later without them being actively signed in.
-"""
+"""Calendar-token registration and authenticated Tonavo account removal."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from supabase_auth.errors import AuthError
+
+from app.auth.account import delete_account
 from pydantic import BaseModel
 
 from app.auth.dependencies import current_user
@@ -20,3 +20,13 @@ class GoogleTokenPayload(BaseModel):
 async def store_google_token(payload: GoogleTokenPayload, user: dict = Depends(current_user)) -> dict:
     await save_refresh_token(user["id"], payload.refresh_token)
     return {"status": "ok"}
+
+
+@router.delete("/account")
+async def remove_account(user: dict = Depends(current_user)) -> dict:
+    try:
+        # No caller-supplied ID: a session can delete only its own account.
+        await delete_account(user["id"])
+    except AuthError as exc:
+        raise HTTPException(status_code=502, detail="Could not delete your Tonavo account. Please try again.") from exc
+    return {"status": "deleted"}

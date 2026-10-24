@@ -15,6 +15,7 @@ final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
     var onSpeakingChanged: ((Bool) -> Void)?
 
     private var player: AVAudioPlayer?
+    private var playbackGeneration = UUID()
     private var meteringTask: Task<Void, Never>?
 
     /// Fetches audio for `text` from POST /speak, then plays it. Used for
@@ -22,7 +23,9 @@ final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
     /// a client-side error, or a confirmation result from /actions/confirm.
     func speak(_ text: String, accessToken: String) async {
         guard !text.isEmpty else { return }
+        let generation = playbackGeneration
         guard let audio = try? await fetchAudio(for: text, accessToken: accessToken) else { return }
+        guard generation == playbackGeneration else { return }
         play(audio)
     }
 
@@ -44,6 +47,7 @@ final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
     /// The metering loop notices `isPlaying` go false on its next tick and
     /// resets levels/isSpeaking itself, so there's nothing else to clean up.
     func stop() {
+        playbackGeneration = UUID()
         player?.stop()
     }
 

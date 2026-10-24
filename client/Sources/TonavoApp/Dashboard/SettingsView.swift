@@ -1,14 +1,13 @@
 import SwiftUI
 
 /// Tonavo's preferences — presented as a sheet from the Dashboard's gear
-/// icon. Three things worth a real settings screen now, rather than one
-/// more row crowding the main page: which microphone to capture from,
-/// what timezone grounds the agent's date resolution, and whether replies
-/// are spoken aloud.
+/// icon. Device preferences and account actions share one scroll region.
 struct SettingsView: View {
     @ObservedObject var appState: AppState
     var onDismiss: () -> Void
+    var accountActions: AccountSettingsActions
 
+    @State private var isAccountActionRunning = false
     @State private var inputDevices: [AudioInputDevice] = []
 
     var body: some View {
@@ -20,16 +19,26 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
                 Button("Done", action: onDismiss)
                     .buttonStyle(.glassProminent)
+                    .disabled(isAccountActionRunning)
             }
 
-            microphoneSection
-            timeZoneSection
-            speakRepliesSection
-
-            Spacer(minLength: 0)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                    microphoneSection
+                    timeZoneSection
+                    speakRepliesSection
+                    Divider()
+                    AccountSettingsSection(
+                        isSignedIn: appState.isSignedIn, actions: accountActions,
+                        onDismiss: onDismiss, isRunning: $isAccountActionRunning
+                    )
+                }
+                .padding(.bottom, 4)
+            }
         }
         .padding(Theme.Spacing.margin)
-        .frame(width: 480, height: 520)
+        .frame(width: 520, height: 640)
+        .interactiveDismissDisabled(isAccountActionRunning)
         .background(Theme.surface)
         .onAppear { inputDevices = AudioDeviceLister.inputDevices() }
     }
@@ -178,5 +187,5 @@ struct SettingsView: View {
 }
 
 #Preview {
-    SettingsView(appState: AppState(), onDismiss: {})
+    SettingsView(appState: AppState(), onDismiss: {}, accountActions: .preview)
 }

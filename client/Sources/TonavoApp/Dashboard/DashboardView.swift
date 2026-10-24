@@ -14,6 +14,7 @@ import SwiftUI
 struct DashboardView: View {
     @ObservedObject var appState: AppState
     var onSignIn: () -> Void
+    var accountActions: AccountSettingsActions
     /// Undoes — or, on a second tap for the same entry, redoes — a past
     /// command's writes. Shared with the overlay's own inline Undo button;
     /// see `AppDelegate.toggleUndo(for:)`.
@@ -51,7 +52,7 @@ struct DashboardView: View {
         .frame(minWidth: 520, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
         .background(Theme.surface)
         .sheet(isPresented: $isShowingSettings) {
-            SettingsView(appState: appState, onDismiss: { isShowingSettings = false })
+            SettingsView(appState: appState, onDismiss: { isShowingSettings = false }, accountActions: accountActions)
         }
     }
 
@@ -393,13 +394,13 @@ private struct HistoryRow: View {
 }
 
 #Preview("Signed out") {
-    DashboardView(appState: AppState(), onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    DashboardView(appState: AppState(), onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
-    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }
 
 #Preview("Signed in, week grid") {
@@ -430,7 +431,7 @@ private struct HistoryRow: View {
             id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil),
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
-    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }
 
 #Preview("Signed in, with history") {
@@ -447,5 +448,5 @@ private struct HistoryRow: View {
             transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true
         ),
     ]
-    return DashboardView(appState: state, onSignIn: {}, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }

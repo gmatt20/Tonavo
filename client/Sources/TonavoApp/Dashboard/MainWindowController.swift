@@ -7,17 +7,19 @@ import SwiftUI
 final class MainWindowController {
     private let appState: AppState
     private let onSignIn: () -> Void
+    private let accountActions: AccountSettingsActions
     private let onUndoToggle: (UUID) -> Void
     private let onDeleteHistoryEntry: (UUID) -> Void
     private let onClearHistory: () -> Void
     private var window: NSWindow?
 
     init(
-        appState: AppState, onSignIn: @escaping () -> Void, onUndoToggle: @escaping (UUID) -> Void,
+        appState: AppState, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
         onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void
     ) {
         self.appState = appState
         self.onSignIn = onSignIn
+        self.accountActions = accountActions
         self.onUndoToggle = onUndoToggle
         self.onDeleteHistoryEntry = onDeleteHistoryEntry
         self.onClearHistory = onClearHistory
@@ -27,7 +29,7 @@ final class MainWindowController {
         if window == nil {
             let hosting = NSHostingView(
                 rootView: DashboardView(
-                    appState: appState, onSignIn: onSignIn, onUndoToggle: onUndoToggle,
+                    appState: appState, onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
                     onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
                 )
             )

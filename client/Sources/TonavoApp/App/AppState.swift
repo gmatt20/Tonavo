@@ -49,6 +49,16 @@ final class AppState: ObservableObject {
         timeZoneOverride ?? TimeZone.current.identifier
     }
 
+    /// Device preferences remain available after sign-out; account content
+    /// must disappear immediately, including cached calendar and history.
+    func clearAccountData() {
+        isSignedIn = false
+        history = []
+        previewEvents = []
+        focusWindowStart = Calendar.current.startOfDay(for: Date())
+        focusWindowEnd = Calendar.current.date(byAdding: .day, value: 1, to: focusWindowStart) ?? Date()
+    }
+
     init() {
         speakRepliesEnabled = UserDefaults.standard.bool(forKey: Self.speakRepliesKey)
         selectedMicrophoneUID = UserDefaults.standard.string(forKey: Self.selectedMicrophoneUIDKey)

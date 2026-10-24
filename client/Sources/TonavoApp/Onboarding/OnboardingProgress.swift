@@ -21,6 +21,11 @@ final class OnboardingProgress {
         if isSignedIn { finishWelcome() }
     }
 
+    func reset() {
+        step = .welcome
+        defaults.set(step.rawValue, forKey: Self.stepKey)
+    }
+
     func finishWelcome() {
         guard step == .welcome else { return }
         step = .googleAccount

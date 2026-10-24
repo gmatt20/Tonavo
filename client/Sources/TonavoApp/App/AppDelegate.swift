@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self?.finishWelcome()
     }
     private var isRestoringSession = true
+    private var isChangingAccount = false
+    private var accountGeneration = UUID()
     private var session: VoiceSessionClient?
     private var conversation = WidgetConversation()
     /// Which `appState.history` entry the overlay's own inline Undo button
@@ -30,6 +32,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow = MainWindowController(
             appState: appState,
             onSignIn: { [weak self] in self?.signInWithGoogle() },
+            accountActions: AccountSettingsActions(
+                signOut: { [weak self] in await self?.signOut() },
+                deleteAccount: { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    try await self.deleteAccount()
+                },
+                showWelcome: { [weak self] in self?.showOnboarding() }
+            ),
             onUndoToggle: { [weak self] entryID in self?.toggleUndo(for: entryID) },
             onDeleteHistoryEntry: { [weak self] entryID in self?.deleteHistoryEntry(entryID) },
             onClearHistory: { [weak self] in self?.clearHistory() }
@@ -143,19 +153,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshSignInStatus() async {
+        let generation = accountGeneration
         let isSignedIn = await googleSignIn.currentAccessTokenIfSignedIn() != nil
+        guard accountGeneration == generation else { return }
         appState.isSignedIn = isSignedIn
         signInMenuItem?.title = isSignedIn ? "Signed in with Google ✓" : "Sign in with Google…"
         signInMenuItem?.isEnabled = !isSignedIn
     }
 
     @objc private func signInWithGoogle() {
+        guard !isChangingAccount else { return }
         Task {
             do {
                 let (accessToken, googleRefreshToken) = try await googleSignIn.signIn()
                 // Reauthentication may switch accounts; no widget context may
                 // cross that boundary.
                 dismissOverlay()
+                accountGeneration = UUID()
+                appState.clearAccountData()
                 if let googleRefreshToken {
                     try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
                 }
@@ -169,11 +184,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func signOut() async {
+        guard !isChangingAccount else { return }
+        isChangingAccount = true
+        defer { isChangingAccount = false }
+        stopAccountWork()
+        await googleSignIn.signOut()
+        finishAccountRemoval()
+    }
+
+    private func deleteAccount() async throws {
+        guard !isChangingAccount else { throw CancellationError() }
+        isChangingAccount = true
+        defer { isChangingAccount = false }
+        stopAccountWork()
+        let token = try await googleSignIn.currentAccessToken()
+        try await AuthAPI.deleteAccount(accessToken: token)
+        await googleSignIn.signOut()
+        finishAccountRemoval()
+    }
+
+    private func stopAccountWork() {
+        // Responses already in flight must not restore data after sign-out
+        // or after another account signs in.
+        accountGeneration = UUID()
+        dismissOverlay()
+        hotkey.resetRecording()
+    }
+
+    private func finishAccountRemoval() {
+        appState.clearAccountData()
+        signInMenuItem?.title = "Sign in with Google…"
+        signInMenuItem?.isEnabled = true
+        onboarding.reset()
+        onboardingWindow.show()
+    }
+
     @objc private func quit() {
         NSApp.terminate(nil)
     }
 
     private func beginSession() async {
+        guard !isChangingAccount else {
+            hotkey.resetRecording()
+            return
+        }
         conversation.activate()
         let conversationID = conversation.id
         guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
@@ -274,11 +329,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func fail(_ message: String, for client: VoiceSessionClient?) async {
-        guard client === session else { return }
+        guard let client, client === session else { return }
+        let generation = accountGeneration
         audio.stop()
         overlay.model.state = .error(message)
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         await persistHistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true, undo: [])
+        guard accountGeneration == generation else { return }
         speakIfEnabled(message)
     }
 
@@ -292,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ message: ActionsMessage) async {
+        let generation = accountGeneration
         let failed = message.actions.contains { $0.status == "failed" || $0.status == "rejected" }
         let undoActions = message.actions.filter { $0.status == "applied" }.compactMap(\.undo)
 
@@ -311,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // already synthesized it concurrently with applying the actions and
         // it arrives via onSpeech — asking again here would just repeat it.
 
+        guard accountGeneration == generation else { return }
         if let focusWindow = message.focusWindow {
             refreshCalendarPreview(start: focusWindow.start, end: focusWindow.end)
         }
@@ -320,9 +379,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// in Supabase, not just this session's memory, so it has to be fetched
     /// rather than assumed empty. Called on launch and after signing in.
     private func refreshHistory() {
+        let generation = accountGeneration
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
             if let entries = try? await HistoryAPI.list(accessToken: accessToken) {
+                guard self.accountGeneration == generation else { return }
                 self.appState.history = entries.map(HistoryEntry.init(dto:))
             }
         }
@@ -337,20 +398,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         transcript: String, summary: String, isError: Bool, undo: [[String: JSONValue]], conversationID: UUID? = nil
     ) async {
         let targetConversationID = conversationID ?? conversation.id
+        let generation = accountGeneration
         guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
+            guard accountGeneration == generation else { return }
             appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
             return
         }
+        guard accountGeneration == generation else { return }
         do {
             let dto = try await HistoryAPI.create(
                 transcript: transcript, summary: summary, isError: isError, undo: undo, accessToken: accessToken
             )
+            guard accountGeneration == generation else { return }
             let entry = HistoryEntry(dto: dto)
             appState.history.insert(entry, at: 0)
             if conversation.isActive, conversation.id == targetConversationID {
                 currentHistoryEntryID = entry.id
             }
         } catch {
+            guard accountGeneration == generation else { return }
             appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
         }
     }
@@ -359,6 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// right to erase a stored conversation, separate from undoing the
     /// calendar action it describes.
     private func deleteHistoryEntry(_ entryID: UUID) {
+        let generation = accountGeneration
         appState.history.removeAll { $0.id == entryID }
         if entryID == currentHistoryEntryID {
             currentHistoryEntryID = nil
@@ -366,17 +433,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            guard self.accountGeneration == generation else { return }
             try? await HistoryAPI.delete(entryID: entryID.uuidString, accessToken: accessToken)
         }
     }
 
     /// Erases the user's entire stored journal.
     private func clearHistory() {
+        let generation = accountGeneration
         appState.history = []
         currentHistoryEntryID = nil
         overlay.model.pendingUndo = []
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            guard self.accountGeneration == generation else { return }
             try? await HistoryAPI.clear(accessToken: accessToken)
         }
     }
@@ -392,13 +462,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Updates the Dashboard's calendar preview to a specific window — the
     /// day/week/range the last voice command was actually about.
     private func refreshCalendarPreview(start: Date, end: Date) {
+        let generation = accountGeneration
         appState.focusWindowStart = start
         appState.focusWindowEnd = end
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
-            self.appState.previewEvents = (try? await CalendarAPI.preview(
+            let events = (try? await CalendarAPI.preview(
                 start: start, end: end, accessToken: accessToken
             )) ?? []
+            guard self.accountGeneration == generation else { return }
+            self.appState.previewEvents = events
         }
     }
 
@@ -406,6 +479,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the user has explicitly approved them via the overlay's Confirm
     /// button — see server/app/routes/actions.py's POST /actions/confirm.
     private func confirmPendingActions() {
+        guard !isChangingAccount else { return }
+        let generation = accountGeneration
         let actions = overlay.model.pendingConfirmations
         let conversationID = conversation.id
         guard !actions.isEmpty else { return }
@@ -418,6 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var undone: [[String: JSONValue]] = []
             var outcomes: [ConversationOutcome] = []
             for action in actions {
+                guard self.accountGeneration == generation else { return }
                 do {
                     let result = try await ActionsAPI.confirm(action, accessToken: accessToken)
                     outcomes.append(ConversationOutcome(action: action, status: result.status, reason: result.reason, undo: result.undo))
@@ -431,6 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
+            guard self.accountGeneration == generation else { return }
             let summary = failures.isEmpty ? "Done." : failures.joined(separator: " ")
             self.conversation.append(ConversationTurn(
                 kind: "confirmation", transcript: "Confirmed the pending actions.", reply: summary, outcomes: outcomes
@@ -461,6 +538,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the two can never drift out of sync about an entry's undo state —
     /// see server/app/routes/actions.py's POST /actions/undo.
     private func toggleUndo(for entryID: UUID) {
+        guard !isChangingAccount else { return }
+        let generation = accountGeneration
         guard let index = appState.history.firstIndex(where: { $0.id == entryID }) else { return }
         let undoActions = appState.history[index].undo
         let conversationID = conversation.id
@@ -479,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var redone: [[String: JSONValue]] = []
             var outcomes: [ConversationOutcome] = []
             for undo in undoActions {
+                guard self.accountGeneration == generation else { return }
                 do {
                     let result = try await ActionsAPI.undo(undo, accessToken: accessToken)
                     outcomes.append(ConversationOutcome(action: undo, status: result.status, reason: result.reason, undo: result.undo))
@@ -492,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
+            guard self.accountGeneration == generation else { return }
             let verb = directionBeforehand == .undo ? "Undo" : "Redo"
             self.conversation.append(ConversationTurn(
                 kind: directionBeforehand.rawValue,
@@ -500,7 +581,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 outcomes: outcomes
             ), conversationID: conversationID)
 
-            guard let freshIndex = self.appState.history.firstIndex(where: { $0.id == entryID }) else { return }
             // Nothing went through — restore exactly what was there before
             // so the user can just try again, rather than silently losing
             // the ability to undo this entry at all.
@@ -512,10 +592,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // only the bookkeeping write, not the calendar operation(s)
             // above, so fall back to the locally computed values rather
             // than losing the result of what just actually happened.
-            if let updated = try? await HistoryAPI.updateUndo(
+            let updated = try? await HistoryAPI.updateUndo(
                 entryID: entryID.uuidString, undo: finalUndo, direction: finalDirection.rawValue,
                 accessToken: accessToken
-            ) {
+            )
+            guard self.accountGeneration == generation,
+                  let freshIndex = self.appState.history.firstIndex(where: { $0.id == entryID }) else { return }
+            if let updated {
                 self.appState.history[freshIndex].undo = updated.undo
                 self.appState.history[freshIndex].undoDirection = UndoDirection(rawValue: updated.undoDirection) ?? finalDirection
             } else {
@@ -538,9 +621,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func speakIfEnabled(_ text: String) {
-        guard appState.speakRepliesEnabled else { return }
+        guard appState.speakRepliesEnabled, appState.isSignedIn else { return }
+        let generation = accountGeneration
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            guard self.accountGeneration == generation else { return }
             await self.speechOutput.speak(text, accessToken: accessToken)
         }
     }
