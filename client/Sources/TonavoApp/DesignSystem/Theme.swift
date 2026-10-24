@@ -25,6 +25,8 @@ enum Theme {
     enum TypeScale {
         /// The one confident statement per screen — the wordmark, nothing else.
         static let display = Font.system(.largeTitle, design: .rounded, weight: .semibold)
+        /// The quiet line right under a display statement — a tagline, not a label.
+        static let subtitle = Font.system(.title3, design: .rounded)
         /// Section headers.
         static let title = Font.system(.headline, design: .rounded)
         /// Everything read as regular content — transcripts, toggle labels.
