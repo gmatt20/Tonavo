@@ -90,6 +90,12 @@ struct DashboardView: View {
     /// reports that span back as `focus_window` and this just renders real
     /// events for it. Defaults to today until a command gives it something
     /// more specific to focus on.
+    ///
+    /// Reads as an actual calendar, not a log: a single day is a vertical
+    /// agenda; a few days to roughly two weeks lay out as day columns, like
+    /// a real week view, so you can see *which* day each event falls on
+    /// instead of just a time. Wider than that, columns would get too
+    /// narrow to read, so it falls back to grouping by day instead.
     private var calendarPreview: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(focusWindowLabel)
@@ -101,22 +107,37 @@ struct DashboardView: View {
                     .font(Theme.TypeScale.caption)
                     .foregroundStyle(Theme.ink.opacity(0.45))
                     .padding(.vertical, 4)
+            } else if previewDays.count <= 1 {
+                CalendarAgenda(events: appState.previewEvents)
+            } else if previewDays.count <= 14 {
+                CalendarWeekGrid(days: previewDays)
             } else {
-                VStack(spacing: 8) {
-                    ForEach(appState.previewEvents.prefix(Self.maxPreviewEvents)) { event in
-                        CalendarEventRow(event: event)
-                    }
-                }
-                if appState.previewEvents.count > Self.maxPreviewEvents {
-                    Text("+\(appState.previewEvents.count - Self.maxPreviewEvents) more")
-                        .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.4))
-                }
+                CalendarDayGroups(days: previewDays)
             }
         }
     }
 
-    private static let maxPreviewEvents = 5
+    /// Every day in the focus window, each carrying just the events that
+    /// actually fall on it — including empty days, so a quiet Wednesday in
+    /// the middle of a busy week still shows up as its own column.
+    private var previewDays: [CalendarPreviewDay] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: appState.focusWindowStart)
+        let end = max(appState.focusWindowEnd, calendar.date(byAdding: .day, value: 1, to: start) ?? start)
+
+        var days: [CalendarPreviewDay] = []
+        var cursor = start
+        while cursor < end {
+            let nextDay = calendar.date(byAdding: .day, value: 1, to: cursor) ?? end
+            let events = appState.previewEvents.filter { event in
+                guard let eventDate = event.start.resolvedDate else { return false }
+                return eventDate >= cursor && eventDate < nextDay
+            }
+            days.append(CalendarPreviewDay(date: cursor, events: events))
+            cursor = nextDay
+        }
+        return days
+    }
 
     /// "Today," a weekday for a single other day, a month/day span within
     /// one year, or a year span across years — whichever best matches how
@@ -267,33 +288,144 @@ private struct BreathingGlyph: View {
     }
 }
 
-private struct CalendarEventRow: View {
-    let event: CalendarEventDTO
+/// One day's worth of real events, for laying the calendar preview out by
+/// day instead of as a flat time-sorted list.
+private struct CalendarPreviewDay: Identifiable {
+    let date: Date
+    let events: [CalendarEventDTO]
+    var id: Date { date }
+    var isToday: Bool { Calendar.current.isDateInToday(date) }
+}
+
+/// A single day: a plain vertical agenda, time-sorted — there's no "which
+/// day" ambiguity to resolve, so a day-column grid would just be one wide,
+/// mostly-empty column.
+private struct CalendarAgenda: View {
+    let events: [CalendarEventDTO]
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(timeLabel)
-                .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.ink.opacity(0.5))
-                .frame(width: 60, alignment: .leading)
-
-            Text(event.summary ?? "Untitled")
-                .font(Theme.TypeScale.body)
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-
-            Spacer(minLength: 0)
+        VStack(spacing: 6) {
+            ForEach(events) { event in
+                HStack(spacing: 10) {
+                    Text(timeLabel(for: event))
+                        .font(Theme.TypeScale.caption)
+                        .foregroundStyle(Theme.ink.opacity(0.5))
+                        .frame(width: 64, alignment: .leading)
+                    Rectangle()
+                        .fill(Theme.gold.opacity(0.6))
+                        .frame(width: 2)
+                    Text(event.summary ?? "Untitled")
+                        .font(Theme.TypeScale.body)
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 6)
+            }
         }
         .padding(Theme.Spacing.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var timeLabel: String {
+    private func timeLabel(for event: CalendarEventDTO) -> String {
         if event.start.isAllDay { return "All day" }
         guard let date = event.start.resolvedDate else { return "" }
         return date.formatted(date: .omitted, time: .shortened)
+    }
+}
+
+/// A real week-style view: one column per day, a header with the weekday
+/// and date, compact event chips stacked underneath — including empty
+/// columns for quiet days, so the grid reads as an actual calendar rather
+/// than a sparse list of only the days something happened to land on.
+private struct CalendarWeekGrid: View {
+    let days: [CalendarPreviewDay]
+    private static let maxChipsPerDay = 3
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 2) {
+            ForEach(days) { day in
+                VStack(spacing: 8) {
+                    VStack(spacing: 1) {
+                        Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.ink.opacity(0.5))
+                        Text(day.date.formatted(.dateTime.day()))
+                            .font(Theme.TypeScale.body.weight(.semibold))
+                            .foregroundStyle(day.isToday ? Theme.gold : Theme.ink)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        day.isToday ? Theme.gold.opacity(0.12) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+
+                    VStack(spacing: 4) {
+                        ForEach(day.events.prefix(Self.maxChipsPerDay)) { event in
+                            CalendarChip(event: event)
+                        }
+                        if day.events.count > Self.maxChipsPerDay {
+                            Text("+\(day.events.count - Self.maxChipsPerDay)")
+                                .font(.system(size: 9, design: .rounded))
+                                .foregroundStyle(Theme.ink.opacity(0.4))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// A compact chip for one event inside a day column — title first since
+/// space is tight, time underneath when it isn't all-day.
+private struct CalendarChip: View {
+    let event: CalendarEventDTO
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(event.summary ?? "Untitled")
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            if !event.start.isAllDay, let date = event.start.resolvedDate {
+                Text(date.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 9, design: .rounded))
+                    .foregroundStyle(Theme.ink.opacity(0.5))
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// A window wider than a day-column grid can read well as — groups by day
+/// instead, same shape as the history journal below it.
+private struct CalendarDayGroups: View {
+    let days: [CalendarPreviewDay]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(days.filter { !$0.events.isEmpty }) { day in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(day.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
+                        .font(Theme.TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(Theme.ink.opacity(0.4))
+                    ForEach(day.events) { event in
+                        CalendarChip(event: event)
+                    }
+                }
+            }
+        }
+        .padding(Theme.Spacing.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -338,6 +470,26 @@ private struct HistoryRow: View {
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
+    return DashboardView(appState: state, onSignIn: {})
+}
+
+#Preview("Signed in, week grid") {
+    let state = AppState()
+    state.isSignedIn = true
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: Date())
+    func time(_ dayOffset: Int, _ hour: Int) -> String {
+        let date = calendar.date(byAdding: .hour, value: hour, to: calendar.date(byAdding: .day, value: dayOffset, to: today)!)!
+        return ISO8601DateFormatter().string(from: date)
+    }
+    state.focusWindowStart = today
+    state.focusWindowEnd = calendar.date(byAdding: .day, value: 7, to: today)!
+    state.previewEvents = [
+        CalendarEventDTO(id: "1", summary: "Run", start: .init(dateTime: time(1, 6), date: nil), end: .init(dateTime: time(1, 7), date: nil)),
+        CalendarEventDTO(id: "2", summary: "Programming Styles Class", start: .init(dateTime: time(2, 16), date: nil), end: .init(dateTime: time(2, 19), date: nil)),
+        CalendarEventDTO(id: "3", summary: "Run", start: .init(dateTime: time(3, 6), date: nil), end: .init(dateTime: time(3, 7), date: nil)),
+        CalendarEventDTO(id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil), end: .init(dateTime: time(5, 7), date: nil)),
+    ]
     return DashboardView(appState: state, onSignIn: {})
 }
 
