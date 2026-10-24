@@ -2,14 +2,16 @@ import SwiftUI
 
 /// The waveform layer at the center of the sun ring: a row of bars that sit
 /// flat — reading as a single still line — in silence, and rise
-/// independently with the real microphone signal while talking, like a
-/// phone call's live audio meter. Each bar is driven by a different temporal
-/// slice of the real buffer (see AudioCapture.onLevels), not one shared
-/// level, so they genuinely move apart instead of bouncing in lockstep.
+/// independently with whichever real audio is actually happening, like a
+/// phone call's live audio meter: the microphone while listening, or
+/// Tonavo's own reply while it plays back. Each bar is driven by a
+/// different sample of that real signal (see AudioCapture.onLevels and
+/// SpeechOutputService.onLevels), not one shared level, so they genuinely
+/// move apart instead of bouncing in lockstep.
 struct LiveWaveformBars: View {
-    /// Per-bar raw mic RMS, roughly 0...1 each, left to right, unshaped.
+    /// Per-bar raw level, roughly 0...1 each, left to right, unshaped.
     var levels: [CGFloat]
-    var isListening: Bool
+    var isActive: Bool
     var tint: Color
 
     private static let barCount = AudioCapture.levelBandCount
@@ -36,7 +38,7 @@ struct LiveWaveformBars: View {
 
             ZStack {
                 ForEach(0..<Self.barCount, id: \.self) { i in
-                    let level = isListening && visualLevels.indices.contains(i) ? visualLevels[i] : 0
+                    let level = isActive && visualLevels.indices.contains(i) ? visualLevels[i] : 0
                     let height = restHeight + (maxHeight - restHeight) * level
                     Capsule()
                         .fill(tint)
@@ -53,7 +55,7 @@ struct LiveWaveformBars: View {
 #Preview("Silent") {
     LiveWaveformBars(
         levels: Array(repeating: 0, count: AudioCapture.levelBandCount),
-        isListening: true,
+        isActive: true,
         tint: Theme.gold
     )
     .frame(width: 120, height: 120)
@@ -62,7 +64,7 @@ struct LiveWaveformBars: View {
 }
 
 #Preview("Talking") {
-    LiveWaveformBars(levels: [0.02, 0.1, 0.03, 0.14, 0.05], isListening: true, tint: Theme.gold)
+    LiveWaveformBars(levels: [0.02, 0.1, 0.03, 0.14, 0.05], isActive: true, tint: Theme.gold)
         .frame(width: 120, height: 120)
         .padding(40)
         .background(Theme.surface)

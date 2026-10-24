@@ -6,15 +6,50 @@ import AVFoundation
 /// they're swallowed rather than surfaced as a session error.
 @MainActor
 final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
+    /// Per-bar playback level, roughly 0...1 each — a short rolling window
+    /// of real metered samples (not one shared level), so the overlay's
+    /// waveform can react to Tonavo's own voice the same way it reacts to
+    /// the microphone.
+    var onLevels: (([Float]) -> Void)?
+    /// True for as long as a reply is actually audible.
+    var onSpeakingChanged: ((Bool) -> Void)?
+
     private var player: AVAudioPlayer?
+    private var meteringTask: Task<Void, Never>?
 
     func speak(_ text: String, accessToken: String) async {
         guard !text.isEmpty else { return }
         guard let audio = try? await fetchAudio(for: text, accessToken: accessToken) else { return }
-        guard let player = try? AVAudioPlayer(data: audio) else { return }
-        player.delegate = self
-        self.player = player
-        player.play()
+        guard let newPlayer = try? AVAudioPlayer(data: audio) else { return }
+
+        meteringTask?.cancel()
+        player?.stop()
+        newPlayer.delegate = self
+        newPlayer.isMeteringEnabled = true
+        player = newPlayer
+        newPlayer.play()
+        startMetering(newPlayer)
+    }
+
+    /// Samples the player's real metering every ~50ms into a short rolling
+    /// window — one slot per waveform bar — so the bars show a trailing
+    /// slice of the actual reply audio rather than all mirroring one number.
+    private func startMetering(_ player: AVAudioPlayer) {
+        onSpeakingChanged?(true)
+        var history = Array(repeating: Float(0), count: AudioCapture.levelBandCount)
+        meteringTask = Task { [weak self] in
+            while let self, player.isPlaying, !Task.isCancelled {
+                player.updateMeters()
+                let db = player.averagePower(forChannel: 0)
+                let amplitude: Float = db <= -60 ? 0 : pow(10, db / 20) // -60dB floor reads as silence
+                history.removeFirst()
+                history.append(amplitude)
+                self.onLevels?(history)
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            self?.onLevels?(Array(repeating: 0, count: AudioCapture.levelBandCount))
+            self?.onSpeakingChanged?(false)
+        }
     }
 
     private func fetchAudio(for text: String, accessToken: String) async throws -> Data {
@@ -32,6 +67,9 @@ final class SpeechOutputService: NSObject, AVAudioPlayerDelegate {
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor [weak self] in self?.player = nil }
+        Task { @MainActor [weak self] in
+            self?.player = nil
+            self?.meteringTask?.cancel()
+        }
     }
 }

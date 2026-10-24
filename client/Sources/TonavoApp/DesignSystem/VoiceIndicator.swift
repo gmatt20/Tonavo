@@ -5,9 +5,11 @@ import SwiftUI
 /// even before reading the label next to it:
 /// - idle: still, quiet
 /// - connecting/working: a slow breathing pulse (something is happening)
-/// - listening: the sun's ring and rays keep turning while the waveform
-///   bars inside stay put and move live with the microphone, like a call
-/// - result/error: still, at full presence
+/// - listening, or speaking its reply: the sun's ring and rays keep turning
+///   while the waveform bars inside stay put and move live with whichever
+///   audio is actually happening — your voice going in, or Tonavo's coming
+///   back out — like a call
+/// - result/error once the reply has finished playing: still, at full presence
 struct VoiceIndicator: View {
     @ObservedObject var model: OverlayModel
 
@@ -19,7 +21,7 @@ struct VoiceIndicator: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
-                LiveWaveformBars(levels: model.audioLevels.map(CGFloat.init), isListening: isListening, tint: tint)
+                LiveWaveformBars(levels: model.audioLevels.map(CGFloat.init), isActive: isAudioActive, tint: tint)
             }
             .foregroundStyle(tint)
             .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 2.6) : 1)
@@ -37,7 +39,8 @@ struct VoiceIndicator: View {
         return false
     }
 
-    private var isRotating: Bool { isListening }
+    private var isAudioActive: Bool { isListening || model.isSpeaking }
+    private var isRotating: Bool { isAudioActive }
 
     private var isPulsing: Bool {
         switch state {
@@ -85,6 +88,18 @@ struct VoiceIndicator: View {
         let m = OverlayModel()
         m.state = .listening
         m.audioLevels = [0.02, 0.1, 0.03, 0.14, 0.05]
+        return m
+    }())
+    .padding(40)
+    .background(Theme.surface)
+}
+
+#Preview("Speaking its reply") {
+    VoiceIndicator(model: {
+        let m = OverlayModel()
+        m.state = .result(summary: "You have nothing on your calendar today.", undoable: false)
+        m.isSpeaking = true
+        m.audioLevels = [0.05, 0.18, 0.08, 0.22, 0.1]
         return m
     }())
     .padding(40)

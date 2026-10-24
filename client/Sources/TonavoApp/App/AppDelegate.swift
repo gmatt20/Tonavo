@@ -22,6 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow.show()
 
         setUpStatusItem()
+        speechOutput.onLevels = { [weak self] levels in
+            Task { @MainActor in self?.overlay.model.audioLevels = levels }
+        }
+        speechOutput.onSpeakingChanged = { [weak self] isSpeaking in
+            Task { @MainActor in self?.overlay.model.isSpeaking = isSpeaking }
+        }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
