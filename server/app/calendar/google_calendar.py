@@ -10,6 +10,7 @@ from googleapiclient.discovery import build
 from app.auth.google_tokens import get_refresh_token
 from app.calendar.credentials import credentials_from_refresh_token
 from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
+from app.schemas.undo import UndoAction, UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
 
 
 class NoLinkedGoogleAccount(Exception):
@@ -28,6 +29,26 @@ def _event_body(details: EventDetails) -> dict:
         body["recurrence"] = [details.recurrence]
     if details.color_id:
         body["colorId"] = details.color_id
+    return body
+
+
+def _restorable_body(event: dict) -> dict:
+    """The subset of a fetched Google event worth re-inserting on undo —
+    its own id, etag, and other read-only fields can't be reused, and
+    passing the full resource back to insert() would fail or silently
+    drop them anyway.
+    """
+    body: dict = {"summary": event.get("summary", "")}
+    body["start"] = {"dateTime": event["start"]["dateTime"]} if "dateTime" in event["start"] else {
+        "date": event["start"]["date"]
+    }
+    body["end"] = {"dateTime": event["end"]["dateTime"]} if "dateTime" in event["end"] else {
+        "date": event["end"]["date"]
+    }
+    if event.get("colorId"):
+        body["colorId"] = event["colorId"]
+    if event.get("recurrence"):
+        body["recurrence"] = event["recurrence"]
     return body
 
 
@@ -102,7 +123,34 @@ class GoogleCalendarClient:
                 self._service.events().delete(
                     calendarId=self._calendar_id, eventId=action.event_id
                 ).execute()
-                return {"undo": {"type": "restore_event", "event": before}}
+                return {"undo": {"type": "restore_event", "event": _restorable_body(before)}}
 
             case _:
                 raise ValueError(f"{action.type} is not an applyable write action")
+
+    def undo(self, action: UndoAction) -> None:
+        """Runs the inverse of a previously applied action — see
+        app/schemas/undo.py for where these payloads come from.
+        """
+        match action:
+            case UndoDeleteEvent():
+                self._service.events().delete(
+                    calendarId=self._calendar_id, eventId=action.event_id
+                ).execute()
+
+            case UndoUpdateEvent():
+                patch_body: dict = {}
+                if action.new_start is not None:
+                    patch_body["start"] = {"dateTime": action.new_start.isoformat()}
+                if action.new_end is not None:
+                    patch_body["end"] = {"dateTime": action.new_end.isoformat()}
+                if action.color_id is not None:
+                    patch_body["colorId"] = action.color_id
+                self._service.events().patch(
+                    calendarId=self._calendar_id, eventId=action.event_id, body=patch_body
+                ).execute()
+
+            case UndoRestoreEvent():
+                self._service.events().insert(
+                    calendarId=self._calendar_id, body=action.event
+                ).execute()

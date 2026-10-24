@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overlay.onDismissRequested = { [weak self] in self?.dismissOverlay() }
         overlay.onConfirmRequested = { [weak self] in self?.confirmPendingActions() }
+        overlay.onUndoRequested = { [weak self] in self?.undoLastAction() }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
@@ -206,6 +207,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = message.actions
             .filter { $0.status == "needs_confirmation" }
             .map(\.action)
+        overlay.model.pendingUndo = message.actions
+            .filter { $0.status == "applied" }
+            .compactMap(\.undo)
         appState.history.insert(
             HistoryEntry(transcript: message.transcript, summary: summary, isError: isError),
             at: 0
@@ -252,10 +256,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
 
             var failures: [String] = []
+            var undone: [[String: JSONValue]] = []
             for action in actions {
                 do {
                     let result = try await ActionsAPI.confirm(action, accessToken: accessToken)
-                    if result.status != "applied", let reason = result.reason {
+                    if result.status == "applied" {
+                        if let undo = result.undo { undone.append(undo) }
+                    } else if let reason = result.reason {
                         failures.append(reason)
                     }
                 } catch {
@@ -264,12 +271,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             let summary = failures.isEmpty ? "Done." : failures.joined(separator: " ")
-            self.overlay.model.state = failures.isEmpty ? .result(summary: summary, undoable: false) : .error(summary)
+            self.overlay.model.state =
+                failures.isEmpty ? .result(summary: summary, undoable: !undone.isEmpty) : .error(summary)
+            self.overlay.model.pendingUndo = undone
             self.appState.history.insert(
                 HistoryEntry(transcript: "Confirmed", summary: summary, isError: !failures.isEmpty),
                 at: 0
             )
             self.speakIfEnabled(summary)
+        }
+    }
+
+    /// Reverses whatever the last applied command (or confirmation) just
+    /// did, by replaying each action's own `undo` payload — see
+    /// server/app/routes/actions.py's POST /actions/undo.
+    private func undoLastAction() {
+        let undoActions = overlay.model.pendingUndo
+        guard !undoActions.isEmpty else { return }
+        overlay.model.pendingUndo = [] // no undo-the-undo
+
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+
+            var failures: [String] = []
+            for undo in undoActions {
+                do {
+                    let result = try await ActionsAPI.undo(undo, accessToken: accessToken)
+                    if result.status != "applied", let reason = result.reason {
+                        failures.append(reason)
+                    }
+                } catch {
+                    failures.append("Couldn't reach the Tonavo server.")
+                }
+            }
+
+            let summary = failures.isEmpty ? "Undone." : failures.joined(separator: " ")
+            self.overlay.model.state = failures.isEmpty ? .result(summary: summary, undoable: false) : .error(summary)
+            self.appState.history.insert(
+                HistoryEntry(transcript: "Undo", summary: summary, isError: !failures.isEmpty),
+                at: 0
+            )
+            self.speakIfEnabled(summary)
+            self.refreshCalendarPreview(start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd)
         }
     }
 
@@ -292,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         overlay.model.isSpeaking = false
         overlay.model.pendingConfirmations = []
+        overlay.model.pendingUndo = []
         overlay.model.workingStatus = "Thinking…"
     }
 

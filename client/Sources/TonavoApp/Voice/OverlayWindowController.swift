@@ -13,6 +13,9 @@ final class OverlayWindowController {
     /// Fired when the user taps Confirm on a pending destructive/ambiguous
     /// action — actually applying it is the caller's job.
     var onConfirmRequested: (() -> Void)?
+    /// Fired when the user taps Undo on a just-applied action — reversing
+    /// it is the caller's job.
+    var onUndoRequested: (() -> Void)?
     /// The overlay's resting height — matches what `OverlayView` renders for
     /// a single-line reply. A fresh `show()` always starts here; a longer
     /// reply grows the window from there via `updateHeight`.
@@ -30,6 +33,7 @@ final class OverlayWindowController {
                     model: model,
                     onDismiss: { [weak self] in self?.onDismissRequested?() },
                     onConfirm: { [weak self] in self?.onConfirmRequested?() },
+                    onUndo: { [weak self] in self?.onUndoRequested?() },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }
                 )
             )

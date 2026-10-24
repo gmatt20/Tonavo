@@ -24,6 +24,7 @@ struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     var onDismiss: () -> Void
     var onConfirm: () -> Void
+    var onUndo: () -> Void = {}
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
     var body: some View {
@@ -53,8 +54,8 @@ struct OverlayView: View {
                 Button("Confirm", action: onConfirm)
                     .buttonStyle(.glassProminent)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
-            } else if case .result(_, true) = model.state {
-                Button("Undo") {}
+            } else if !model.pendingUndo.isEmpty {
+                Button("Undo", action: onUndo)
                     .buttonStyle(.glass)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
             }

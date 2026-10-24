@@ -6,4 +6,8 @@ struct ValidatedActionDTO: Decodable {
     let action: [String: JSONValue]
     let status: String
     let reason: String?
+    /// Present only when `status == "applied"` — the inverse operation,
+    /// opaque to the client, handed straight back to POST /actions/undo if
+    /// the user taps Undo. See server/app/schemas/undo.py.
+    let undo: [String: JSONValue]?
 }

@@ -92,3 +92,53 @@ def test_no_linked_google_account_is_reported_cleanly(mock_verify, mock_for_user
     body = response.json()
     assert body["status"] == "failed"
     assert "No Google account linked" in body["reason"]
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_undo_runs_the_inverse_operation(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    calendar.undo = MagicMock(return_value=None)
+
+    response = client.post(
+        "/actions/undo", json={"undo": {"type": "delete_event", "event_id": "evt_new"}}, headers=_HEADERS
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "applied"}
+    calendar.undo.assert_called_once()
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_a_failed_undo_is_reported_cleanly(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    resp = SimpleNamespace(status=404, reason="Not Found")
+    calendar.undo = MagicMock(side_effect=HttpError(resp, b'{"error": {"message": "not found"}}'))
+
+    response = client.post(
+        "/actions/undo", json={"undo": {"type": "delete_event", "event_id": "evt_new"}}, headers=_HEADERS
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert "not found" in body["reason"]
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_undo_with_no_linked_google_account_is_reported_cleanly(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.side_effect = NoLinkedGoogleAccount("No Google account linked for user user_1.")
+
+    response = client.post(
+        "/actions/undo", json={"undo": {"type": "delete_event", "event_id": "evt_new"}}, headers=_HEADERS
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert "No Google account linked" in body["reason"]

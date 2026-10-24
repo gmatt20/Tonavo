@@ -1,0 +1,47 @@
+"""The undo vocabulary — one inverse operation per write action, built by
+GoogleCalendarClient.apply() and handed back to the client unchanged so a
+later POST /actions/undo can run it without the client needing to know
+anything about Google Calendar's own event shape. Deliberately separate
+from the main Action vocabulary in app/schemas/actions.py: these aren't
+things the intent model ever emits, so they carry none of the
+confidence/ambiguity/confirmation machinery real actions do — a fresh
+undo is always exactly as trusted as the write it's reversing.
+"""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+
+class UndoDeleteEvent(BaseModel):
+    """Undoes a create (or block-time) by deleting the event it created."""
+
+    type: Literal["delete_event"] = "delete_event"
+    event_id: str
+
+
+class UndoUpdateEvent(BaseModel):
+    """Undoes an update by patching the event back to its prior values."""
+
+    type: Literal["update_event"] = "update_event"
+    event_id: str
+    new_start: datetime | None = None
+    new_end: datetime | None = None
+    color_id: str | None = None
+
+
+class UndoRestoreEvent(BaseModel):
+    """Undoes a delete by re-creating the event from what it looked like
+    right before deletion — just the fields needed to recreate it, not the
+    full Google resource (read-only fields like its old id can't be reused).
+    """
+
+    type: Literal["restore_event"] = "restore_event"
+    event: dict
+
+
+UndoAction = Annotated[
+    UndoDeleteEvent | UndoUpdateEvent | UndoRestoreEvent,
+    Field(discriminator="type"),
+]

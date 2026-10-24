@@ -19,4 +19,9 @@ final class OverlayModel: ObservableObject {
     /// ambiguous, so it refused to apply them on its own. Non-empty exactly
     /// when the Confirm button should be showing.
     @Published var pendingConfirmations: [[String: JSONValue]] = []
+    /// The inverse of whatever the last command just applied — one entry
+    /// per write, in case it touched more than one event. Non-empty exactly
+    /// when the Undo button should be showing; cleared once tapped, since
+    /// there's no undo-the-undo.
+    @Published var pendingUndo: [[String: JSONValue]] = []
 }

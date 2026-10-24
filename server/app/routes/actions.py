@@ -14,12 +14,17 @@ from app.auth.dependencies import current_user
 from app.calendar.context import fetch_calendar_context
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.schemas.actions import Action, DeleteEvent, UpdateEvent
+from app.schemas.undo import UndoAction
 
 router = APIRouter(prefix="/actions", tags=["actions"])
 
 
 class ConfirmPayload(BaseModel):
     action: Action
+
+
+class UndoPayload(BaseModel):
+    undo: UndoAction
 
 
 @router.post("/confirm")
@@ -42,5 +47,23 @@ async def confirm_action(payload: ConfirmPayload, user: dict = Depends(current_u
     try:
         applied = await asyncio.to_thread(calendar.apply, action)
         return {"status": "applied", "undo": applied["undo"]}
+    except HttpError as exc:
+        return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}
+
+
+@router.post("/undo")
+async def undo_action(payload: UndoPayload, user: dict = Depends(current_user)) -> dict:
+    """Reverses a single previously applied action — the `undo` payload a
+    client got back from /ws/voice or an earlier /actions/confirm call,
+    handed straight back unchanged.
+    """
+    try:
+        calendar = await GoogleCalendarClient.for_user(user["id"])
+    except NoLinkedGoogleAccount as exc:
+        return {"status": "failed", "reason": str(exc)}
+
+    try:
+        await asyncio.to_thread(calendar.undo, payload.undo)
+        return {"status": "applied"}
     except HttpError as exc:
         return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}

@@ -5,6 +5,7 @@ import pytest
 
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, UpdateEvent
+from app.schemas.undo import UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
 LATER = datetime(2026, 11, 1, 16, 0, tzinfo=timezone.utc)
@@ -91,12 +92,72 @@ def test_apply_update_event_only_patches_changed_fields():
     assert result["undo"] == {"type": "update_event", "event_id": "evt_1", "color_id": "2"}
 
 
-def test_apply_delete_event_returns_full_event_for_undo():
+def test_apply_delete_event_returns_a_restorable_body_for_undo():
     client, service = _client_with_mock_service()
-    service.events().get().execute.return_value = {"id": "evt_1", "summary": "Old meeting"}
+    service.events().get().execute.return_value = {
+        "id": "evt_1",
+        "etag": "some-etag",
+        "summary": "Old meeting",
+        "start": {"dateTime": NOW.isoformat()},
+        "end": {"dateTime": LATER.isoformat()},
+        "colorId": "2",
+    }
 
     action = DeleteEvent(confidence=0.9, event_id="evt_1")
     result = client.apply(action)
 
     service.events().delete.assert_called_with(calendarId="primary", eventId="evt_1")
-    assert result["undo"] == {"type": "restore_event", "event": {"id": "evt_1", "summary": "Old meeting"}}
+    # Only fields worth re-inserting survive — not the old id/etag, which
+    # can't be reused on a fresh insert().
+    assert result["undo"] == {
+        "type": "restore_event",
+        "event": {
+            "summary": "Old meeting",
+            "start": {"dateTime": NOW.isoformat()},
+            "end": {"dateTime": LATER.isoformat()},
+            "colorId": "2",
+        },
+    }
+
+
+def test_apply_delete_event_restorable_body_handles_all_day_events():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "id": "evt_1",
+        "summary": "Holiday",
+        "start": {"date": "2026-11-26"},
+        "end": {"date": "2026-11-27"},
+    }
+
+    action = DeleteEvent(confidence=0.9, event_id="evt_1")
+    result = client.apply(action)
+
+    assert result["undo"]["event"]["start"] == {"date": "2026-11-26"}
+    assert result["undo"]["event"]["end"] == {"date": "2026-11-27"}
+
+
+def test_undo_delete_event_deletes_the_recreated_event():
+    client, service = _client_with_mock_service()
+
+    client.undo(UndoDeleteEvent(event_id="evt_new"))
+
+    service.events().delete.assert_called_with(calendarId="primary", eventId="evt_new")
+
+
+def test_undo_update_event_patches_back_the_prior_values():
+    client, service = _client_with_mock_service()
+
+    client.undo(UndoUpdateEvent(event_id="evt_1", new_start=NOW, color_id="2"))
+
+    _, kwargs = service.events().patch.call_args
+    assert kwargs["eventId"] == "evt_1"
+    assert kwargs["body"] == {"start": {"dateTime": NOW.isoformat()}, "colorId": "2"}
+
+
+def test_undo_restore_event_reinserts_the_event_body():
+    client, service = _client_with_mock_service()
+    body = {"summary": "Old meeting", "start": {"dateTime": NOW.isoformat()}, "end": {"dateTime": LATER.isoformat()}}
+
+    client.undo(UndoRestoreEvent(event=body))
+
+    service.events().insert.assert_called_with(calendarId="primary", body=body)
