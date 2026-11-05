@@ -1,18 +1,21 @@
 import asyncio
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from googleapiclient.errors import HttpError
+from pydantic import BaseModel, Field
 
+from app.auth.dependencies import current_user
 from app.auth.supabase import verify_session
 from app.calendar.context import fetch_calendar_context
 from app.calendar.free_time import find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
-from app.intent.calendar_view import parse_calendar_view
+from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
-from app.intent.conversation import parse_conversation
+from app.intent.conversation import ConversationTurn, parse_conversation
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
@@ -160,6 +163,72 @@ async def _synthesize_safely(text: str) -> bytes:
         return b""
 
 
+async def _resolve_command(
+    transcript: str, calendar: GoogleCalendarClient, calendar_context: dict, existing_event_ids: set[str],
+    user_timezone: str, conversation: list[ConversationTurn], calendar_view: CalendarView | None,
+    speak_replies: bool, on_status: Callable[[str], Awaitable[None]] | None = None,
+) -> dict:
+    """Resolves one already-known transcript — spoken or typed — into the
+    {"transcript", "actions", "reply", "focus_window"?, "speech_audio_base64"?}
+    shape both /ws/voice and POST /commands/text send back. The pipeline
+    doesn't care how the transcript was produced; only /ws/voice has a
+    persistent connection worth streaming progress over, so `on_status`
+    is optional and POST /commands/text leaves it unset.
+    """
+    async def status(message: str) -> None:
+        if on_status is not None:
+            await on_status(message)
+
+    await status("Checking your calendar…")
+    intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone, conversation, calendar_view)
+
+    speculative_audio: asyncio.Task[bytes] | None = None
+    try:
+        # Start speaking the model's optimistic reply now, concurrently
+        # with actually applying the actions (real Google Calendar API
+        # calls) — by the time that finishes, the audio is often already
+        # synthesized instead of only starting after a separate round trip.
+        if speak_replies and intent_result.reply:
+            speculative_audio = asyncio.create_task(_synthesize_safely(intent_result.reply))
+
+        focus_window = _compute_focus_window(intent_result.actions)
+        focus_label = _focus_window_label(focus_window)
+        if focus_label is not None:
+            await status(f"Looking at {focus_label}…")
+
+        validated = _validator.validate_all(intent_result.actions, existing_event_ids)
+        has_writes = any(
+            v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS for v in validated
+        )
+        if has_writes:
+            await status("Updating your calendar…")
+        results = await _apply_validated(calendar, validated, calendar_context["events"])
+        reply = _final_reply(intent_result.reply, results)
+        await status("Responding…")
+    except Exception:
+        if speculative_audio is not None:
+            speculative_audio.cancel()
+        raise
+
+    audio = b""
+    if speak_replies and reply:
+        if speculative_audio is not None and reply == intent_result.reply:
+            audio = await speculative_audio
+        else:
+            if speculative_audio is not None:
+                speculative_audio.cancel()
+            audio = await _synthesize_safely(reply)
+    elif speculative_audio is not None:
+        speculative_audio.cancel()
+
+    message: dict = {"transcript": transcript, "actions": results, "reply": reply}
+    if focus_window is not None:
+        message["focus_window"] = {"start": focus_window[0].isoformat(), "end": focus_window[1].isoformat()}
+    if audio:
+        message["speech_audio_base64"] = base64.b64encode(audio).decode("ascii")
+    return message
+
+
 @app.websocket("/ws/voice")
 async def voice_session(ws: WebSocket) -> None:
     """One push-to-talk session: the client authenticates, the server fetches
@@ -228,59 +297,75 @@ async def voice_session(ws: WebSocket) -> None:
         await ws.close()
         return
 
-    speculative_audio: asyncio.Task[bytes] | None = None
+    async def on_status(message: str) -> None:
+        await ws.send_json({"type": "status", "message": message})
+
     try:
-        await ws.send_json({"type": "status", "message": "Checking your calendar…"})
-        intent_result = await _intent_parser.parse(
-            transcript, calendar_context, user_timezone, conversation, calendar_view
+        result = await _resolve_command(
+            transcript, calendar, calendar_context, existing_event_ids, user_timezone, conversation,
+            calendar_view, speak_replies, on_status=on_status,
         )
-        # Start speaking the model's optimistic reply now, concurrently with
-        # actually applying the actions (real Google Calendar API calls) —
-        # by the time that finishes, the audio is often already synthesized
-        # instead of only starting after the client makes a whole separate
-        # round trip once it already has the text.
-        if speak_replies and intent_result.reply:
-            speculative_audio = asyncio.create_task(_synthesize_safely(intent_result.reply))
-
-        focus_window = _compute_focus_window(intent_result.actions)
-        focus_label = _focus_window_label(focus_window)
-        if focus_label is not None:
-            await ws.send_json({"type": "status", "message": f"Looking at {focus_label}…"})
-
-        validated = _validator.validate_all(intent_result.actions, existing_event_ids)
-        has_writes = any(
-            v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS for v in validated
-        )
-        if has_writes:
-            await ws.send_json({"type": "status", "message": "Updating your calendar…"})
-        results = await _apply_validated(calendar, validated, calendar_context["events"])
-        reply = _final_reply(intent_result.reply, results)
-        await ws.send_json({"type": "status", "message": "Responding…"})
     except Exception:
         # Anything unexpected here (a malformed model response, a transient
         # API error) must become a clean message, not a dropped connection —
         # the alternative is a session that silently does nothing.
-        if speculative_audio is not None:
-            speculative_audio.cancel()
         logger.exception("Voice session failed while resolving %r", transcript)
         await ws.send_json({"type": "error", "message": "Something went wrong understanding that. Try again?"})
         await ws.close()
         return
 
-    audio = b""
-    if speak_replies and reply:
-        if speculative_audio is not None and reply == intent_result.reply:
-            audio = await speculative_audio
-        else:
-            if speculative_audio is not None:
-                speculative_audio.cancel()
-            audio = await _synthesize_safely(reply)
-
-    actions_message: dict = {"type": "actions", "transcript": transcript, "actions": results, "reply": reply}
-    if focus_window is not None:
-        actions_message["focus_window"] = {"start": focus_window[0].isoformat(), "end": focus_window[1].isoformat()}
-
-    await ws.send_json(actions_message)
-    if audio:
-        await ws.send_json({"type": "speech", "audio_base64": base64.b64encode(audio).decode("ascii")})
+    audio_base64 = result.pop("speech_audio_base64", None)
+    await ws.send_json({"type": "actions", **result})
+    if audio_base64:
+        await ws.send_json({"type": "speech", "audio_base64": audio_base64})
     await ws.close()
+
+
+class TextCommandPayload(BaseModel):
+    transcript: str = Field(min_length=1, max_length=4000)
+    timezone: str = "UTC"
+    speak_replies: bool = False
+    # Loosely typed here and validated below via the exact same
+    # parse_conversation/parse_calendar_view the websocket handshake uses —
+    # one validation path for both, rather than a second Pydantic shape
+    # that could silently drift from it.
+    conversation: list = Field(default_factory=list)
+    calendar_view: dict | None = None
+
+
+@app.post("/commands/text")
+async def text_command(payload: TextCommandPayload, user: dict = Depends(current_user)) -> dict:
+    """The typed equivalent of /ws/voice — same intent pipeline, same
+    response shape (plus "type": "actions" for a uniform client-side
+    decode), just no audio in either direction. Voice stays the primary
+    input; this is the lower-friction fallback for a quick edit or a
+    question that doesn't need the overlay, hitting the identical server
+    path so the two can never drift apart in behavior.
+    """
+    try:
+        conversation = parse_conversation(payload.conversation)
+        calendar_view = parse_calendar_view(payload.calendar_view)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        calendar = await GoogleCalendarClient.for_user(user["id"])
+        additional_window = (calendar_view.window_start, calendar_view.window_end) if calendar_view else None
+        calendar_context, existing_event_ids = await fetch_calendar_context(calendar, additional_window)
+    except NoLinkedGoogleAccount as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except HttpError as exc:
+        raise HTTPException(status_code=502, detail=f"Google Calendar error: {exc.reason}") from exc
+
+    try:
+        result = await _resolve_command(
+            payload.transcript.strip(), calendar, calendar_context, existing_event_ids,
+            payload.timezone, conversation, calendar_view, payload.speak_replies,
+        )
+    except Exception as exc:
+        logger.exception("Text command failed while resolving %r", payload.transcript)
+        raise HTTPException(
+            status_code=500, detail="Something went wrong understanding that. Try again?"
+        ) from exc
+
+    return {"type": "actions", **result}

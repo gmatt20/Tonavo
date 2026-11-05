@@ -19,9 +19,14 @@ struct ActionsMessage: Decodable {
     /// Absent when the command had nothing with a date attached (e.g. a
     /// delete-only command, or one the model couldn't resolve into actions).
     let focusWindow: FocusWindowDTO?
+    /// Only present on a POST /commands/text response with speech enabled
+    /// — the websocket path sends the same audio as a separate "speech"
+    /// message instead, since it has a persistent connection to use.
+    let speechAudioBase64: String?
 
     enum CodingKeys: String, CodingKey {
         case type, transcript, actions, reply
         case focusWindow = "focus_window"
+        case speechAudioBase64 = "speech_audio_base64"
     }
 }

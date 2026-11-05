@@ -31,9 +31,13 @@ struct DashboardView: View {
     /// Moves by one unit of the current mode: -1/+1 for Prev/Next.
     var onCalendarNavigate: (Int) -> Void
     var onCalendarToday: () -> Void
+    /// The typed equivalent of a voice command — same server pipeline, same
+    /// overlay presentation. See `AppDelegate.submitTextCommand(_:)`.
+    var onSubmitTextCommand: (String) -> Void
 
     @State private var isShowingClearConfirmation = false
     @State private var isShowingSettings = false
+    @State private var textCommand = ""
     /// Drives the event detail sheet — set by tapping any event chip or
     /// block, on the agenda strip or the grid itself.
     @State private var selectedEvent: CalendarEventDTO?
@@ -49,6 +53,7 @@ struct DashboardView: View {
                 hero
 
                 if appState.isSignedIn {
+                    textCommandBar
                     AgendaStrip(events: appState.todayEvents, onSelect: { selectedEvent = $0 })
                     calendarPreview
                     historyJournal
@@ -104,6 +109,38 @@ struct DashboardView: View {
                 .accessibilityLabel("Settings")
             }
         }
+    }
+
+    // MARK: - Text quick-add
+
+    /// Voice stays primary, but not every command needs the microphone or
+    /// the overlay — a quick edit or question can go straight through the
+    /// same server pipeline as typed text. See `AppDelegate.submitTextCommand(_:)`.
+    private var textCommandBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "character.cursor.ibeam")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.ink.opacity(0.35))
+            TextField("Tell Tonavo what you need…", text: $textCommand)
+                .textFieldStyle(.plain)
+                .font(Theme.TypeScale.body)
+                .onSubmit(submitTextCommand)
+            if !textCommand.isEmpty {
+                Button("Send", action: submitTextCommand)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func submitTextCommand() {
+        let transcript = textCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else { return }
+        textCommand = ""
+        onSubmitTextCommand(transcript)
     }
 
     // MARK: - Signed out: one job, get connected
@@ -474,14 +511,14 @@ private struct HistoryRow: View {
 
 #Preview("Signed out") {
     DashboardView(appState: AppState(), onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, week grid") {
@@ -514,7 +551,7 @@ private struct HistoryRow: View {
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, with history") {
@@ -532,5 +569,5 @@ private struct HistoryRow: View {
         ),
     ]
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
 }

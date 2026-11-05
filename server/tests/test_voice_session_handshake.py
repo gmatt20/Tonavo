@@ -15,10 +15,11 @@ from app.main import (
     _compute_focus_window,
     _final_reply,
     _focus_window_label,
+    _resolve_command,
     _synthesize_safely,
     app,
 )
-from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, QuerySchedule, UpdateEvent
+from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, IntentResult, QuerySchedule, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
@@ -207,3 +208,57 @@ def test_voice_session_reports_calendar_api_errors_cleanly(mock_authenticate, mo
 
     assert message["type"] == "error"
     assert "Calendar API has not been used" in message["message"]
+
+
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+async def test_resolve_command_applies_actions_and_returns_full_message(mock_parse):
+    # The shared pipeline behind both /ws/voice and POST /commands/text —
+    # a typed command should resolve exactly like a spoken one.
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
+    mock_parse.return_value = IntentResult(transcript="book focus time", actions=[action], reply="Booked it.")
+    calendar = MagicMock()
+    calendar.apply.return_value = {"undo": {"type": "delete_event", "event_id": "evt_new"}}
+
+    message = await _resolve_command(
+        "book focus time", calendar, {"events": []}, set(), "UTC", [], None, speak_replies=False
+    )
+
+    assert message["transcript"] == "book focus time"
+    assert message["reply"] == "Booked it."
+    assert message["actions"][0]["status"] == "applied"
+    assert message["focus_window"] == {"start": NOW.isoformat(), "end": LATER.isoformat()}
+    assert "speech_audio_base64" not in message
+
+
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+async def test_resolve_command_streams_status_updates_when_given_a_callback(mock_parse):
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
+    mock_parse.return_value = IntentResult(transcript="book focus time", actions=[action], reply="Booked it.")
+    calendar = MagicMock()
+    calendar.apply.return_value = {"undo": {"type": "delete_event", "event_id": "evt_new"}}
+    seen: list[str] = []
+
+    async def on_status(message: str) -> None:
+        seen.append(message)
+
+    await _resolve_command(
+        "book focus time", calendar, {"events": []}, set(), "UTC", [], None,
+        speak_replies=False, on_status=on_status,
+    )
+
+    assert "Checking your calendar…" in seen
+    assert "Updating your calendar…" in seen
+    assert "Responding…" in seen
+
+
+@patch("app.main._synthesize_safely", new_callable=AsyncMock)
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+async def test_resolve_command_attaches_speech_audio_when_requested(mock_parse, mock_synthesize):
+    mock_parse.return_value = IntentResult(transcript="what's today", actions=[], reply="Nothing scheduled.")
+    mock_synthesize.return_value = b"audio-bytes"
+
+    message = await _resolve_command(
+        "what's today", MagicMock(), {"events": []}, set(), "UTC", [], None, speak_replies=True
+    )
+
+    assert message["speech_audio_base64"] is not None

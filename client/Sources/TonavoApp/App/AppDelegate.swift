@@ -63,7 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onCalendarToday: { [weak self] in
                 guard let self else { return }
                 self.setCalendarView(mode: self.appState.calendarViewMode, anchor: Date())
-            }
+            },
+            onSubmitTextCommand: { [weak self] text in self?.submitTextCommand(text) }
         )
         setUpStatusItem()
         do { try hotkey.configure(shortcut: appState.voiceShortcut) }
@@ -431,6 +432,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.workingStatus = "Thinking…" // the default, until the server reports a real step
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         session?.end()
+    }
+
+    /// The typed equivalent of a voice command — one HTTP round trip
+    /// through the exact same server-side intent pipeline (POST
+    /// /commands/text), reusing `present(_:)` so undo, highlighted free-time
+    /// slots, history, and the calendar preview all update identically.
+    /// Shares the same overlay and widget conversation as voice, so a
+    /// typed follow-up to a spoken command (or vice versa) resolves "it"
+    /// correctly either way — there's one conversation, not two.
+    private func submitTextCommand(_ text: String) {
+        guard !isChangingAccount else { return }
+        conversation.activate()
+        let conversationID = conversation.id
+        let generation = accountGeneration
+
+        overlay.model.transcript = text
+        overlay.model.state = .working
+        overlay.model.workingStatus = "Thinking…"
+        overlay.model.pendingConfirmations = []
+        overlay.model.pendingUndo = []
+        appState.highlightedSlots = []
+        currentHistoryEntryID = nil
+        overlay.show()
+
+        Task { [weak self] in
+            guard let self else { return }
+            guard let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else {
+                guard self.conversation.id == conversationID else { return }
+                self.overlay.model.state = .error("Sign in with Google from the menu bar first.")
+                return
+            }
+            guard self.accountGeneration == generation, self.conversation.id == conversationID else { return }
+            do {
+                let message = try await TextCommandAPI.send(
+                    transcript: text, accessToken: accessToken, speakRepliesEnabled: self.appState.speakRepliesEnabled,
+                    timeZoneIdentifier: self.appState.effectiveTimeZoneIdentifier, conversation: self.conversation.turns,
+                    calendarView: CalendarViewContext(
+                        mode: self.appState.calendarViewMode,
+                        windowStart: self.appState.focusWindowStart, windowEnd: self.appState.focusWindowEnd
+                    )
+                )
+                guard self.accountGeneration == generation else { return }
+                self.conversation.append(ConversationTurn(message: message), conversationID: conversationID)
+                if let base64 = message.speechAudioBase64, let audio = Data(base64Encoded: base64) {
+                    self.speechOutput.play(audio)
+                }
+                await self.present(message)
+            } catch {
+                guard self.accountGeneration == generation else { return }
+                let failure = "Couldn't reach the Tonavo server."
+                self.overlay.model.state = .error(failure)
+                await self.persistHistoryEntry(
+                    transcript: text, summary: failure, isError: true, undo: [], conversationID: conversationID
+                )
+                guard self.accountGeneration == generation else { return }
+                self.speakIfEnabled(failure)
+            }
+        }
     }
 
     private func present(_ message: ActionsMessage) async {
