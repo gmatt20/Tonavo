@@ -19,22 +19,23 @@ struct CalendarPreviewDay: Identifiable {
 // MARK: - Shared hourly timeline math (Day + Week)
 
 /// The hour span both the day and week timelines draw gridlines for —
-/// widened to fit every timed event, but never narrower than a sensible
-/// working-day default so a quiet day isn't just two cramped rows.
-private func timelineHourRange(for events: [CalendarEventDTO]) -> ClosedRange<Int> {
+/// widened to fit every timed event and any highlighted candidate slot,
+/// but never narrower than a sensible working-day default so a quiet day
+/// isn't just two cramped rows.
+private func timelineHourRange(for events: [CalendarEventDTO], slots: [CandidateSlotDTO] = []) -> ClosedRange<Int> {
     let calendar = Calendar.current
-    let hours = events.filter { !$0.start.isAllDay }.compactMap { event -> Int? in
+    var hours = events.filter { !$0.start.isAllDay }.compactMap { event -> Int? in
         guard let date = event.start.resolvedDate else { return nil }
         return calendar.component(.hour, from: date)
     }
+    hours += slots.flatMap { [calendar.component(.hour, from: $0.start), calendar.component(.hour, from: $0.end)] }
     let earliest = min(hours.min() ?? 8, 8)
     let latest = min(max((hours.max() ?? 17) + 1, 18), 23)
     return earliest...latest
 }
 
-/// How far below the timeline's top an event's block starts, in points.
-private func timelineOffset(for event: CalendarEventDTO, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
-    guard let start = event.start.resolvedDate else { return 0 }
+/// How far below the timeline's top a block starting at `start` begins, in points.
+private func timelineOffset(for start: Date, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
     let calendar = Calendar.current
     let hour = Double(calendar.component(.hour, from: start))
     let minute = Double(calendar.component(.minute, from: start))
@@ -42,14 +43,24 @@ private func timelineOffset(for event: CalendarEventDTO, hourRange: ClosedRange<
     return max(0, CGFloat(hoursFromTop) * hourHeight)
 }
 
-/// How tall an event's block is, in points — a floor so even a 15-minute
-/// event stays legible rather than collapsing to a sliver.
-private func timelineHeight(for event: CalendarEventDTO, hourHeight: CGFloat) -> CGFloat {
-    guard let start = event.start.resolvedDate, let end = event.end.resolvedDate, end > start else {
-        return hourHeight * 0.5
-    }
+private func timelineOffset(for event: CalendarEventDTO, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
+    guard let start = event.start.resolvedDate else { return 0 }
+    return timelineOffset(for: start, hourRange: hourRange, hourHeight: hourHeight)
+}
+
+/// How tall a block from `start` to `end` is, in points — a floor so even
+/// a short span stays legible rather than collapsing to a sliver.
+private func timelineHeight(from start: Date, to end: Date, hourHeight: CGFloat) -> CGFloat {
+    guard end > start else { return hourHeight * 0.5 }
     let hours = end.timeIntervalSince(start) / 3600
     return max(CGFloat(hours) * hourHeight, 18)
+}
+
+private func timelineHeight(for event: CalendarEventDTO, hourHeight: CGFloat) -> CGFloat {
+    guard let start = event.start.resolvedDate, let end = event.end.resolvedDate else {
+        return hourHeight * 0.5
+    }
+    return timelineHeight(from: start, to: end, hourHeight: hourHeight)
 }
 
 /// The hour-row background shared by Day and Week — a label and a
@@ -109,6 +120,32 @@ private struct TimelineEventBlock: View {
     }
 }
 
+/// A real, computed-from-the-calendar open slot for a find_free_time
+/// answer — dashed border, no solid fill, so it reads as a suggestion
+/// Tonavo is pointing at rather than something already on the calendar.
+private struct TimelineHighlightBlock: View {
+    let slot: CandidateSlotDTO
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("Open")
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.gold)
+            Text(slot.start.formatted(date: .omitted, time: .shortened))
+                .font(.system(size: 8, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(0.55))
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.gold.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(Theme.gold.opacity(0.65), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+        )
+    }
+}
+
 /// A compact all-day chip, shown above the timeline rather than positioned
 /// on it — it has no single hour to sit at.
 private struct AllDayChip: View {
@@ -134,11 +171,14 @@ private struct AllDayChip: View {
 /// preview, not a full scheduling UI.
 struct CalendarDayTimeline: View {
     let events: [CalendarEventDTO]
+    /// Real, computed-from-the-calendar open slots from the last
+    /// find_free_time, if any — see `AppState.highlightedSlots`.
+    var highlightedSlots: [CandidateSlotDTO] = []
     private let hourHeight: CGFloat = 46
 
     private var allDayEvents: [CalendarEventDTO] { events.filter(\.start.isAllDay) }
     private var timedEvents: [CalendarEventDTO] { events.filter { !$0.start.isAllDay } }
-    private var hourRange: ClosedRange<Int> { timelineHourRange(for: events) }
+    private var hourRange: ClosedRange<Int> { timelineHourRange(for: events, slots: highlightedSlots) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -158,6 +198,12 @@ struct CalendarDayTimeline: View {
                         .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
                         .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
                 }
+                ForEach(highlightedSlots) { slot in
+                    TimelineHighlightBlock(slot: slot)
+                        .padding(.leading, TimelineGridlines.labelWidth + 6)
+                        .frame(height: timelineHeight(from: slot.start, to: slot.end, hourHeight: hourHeight), alignment: .top)
+                        .offset(y: timelineOffset(for: slot.start, hourRange: hourRange, hourHeight: hourHeight))
+                }
             }
         }
         .padding(Theme.Spacing.cardPadding)
@@ -173,10 +219,18 @@ struct CalendarDayTimeline: View {
 /// vertically by time of day across days the way a real week view does.
 struct CalendarWeekTimeline: View {
     let days: [CalendarPreviewDay]
+    /// Real, computed-from-the-calendar open slots from the last
+    /// find_free_time, if any — see `AppState.highlightedSlots`.
+    var highlightedSlots: [CandidateSlotDTO] = []
     private let hourHeight: CGFloat = 40
 
     private var allEvents: [CalendarEventDTO] { days.flatMap(\.events) }
-    private var hourRange: ClosedRange<Int> { timelineHourRange(for: allEvents) }
+    private var hourRange: ClosedRange<Int> { timelineHourRange(for: allEvents, slots: highlightedSlots) }
+
+    private func highlightedSlots(on day: CalendarPreviewDay) -> [CandidateSlotDTO] {
+        let calendar = Calendar.current
+        return highlightedSlots.filter { calendar.isDate($0.start, inSameDayAs: day.date) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -210,6 +264,11 @@ struct CalendarWeekTimeline: View {
                                 TimelineEventBlock(event: event)
                                     .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
                                     .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
+                            }
+                            ForEach(highlightedSlots(on: day)) { slot in
+                                TimelineHighlightBlock(slot: slot)
+                                    .frame(height: timelineHeight(from: slot.start, to: slot.end, hourHeight: hourHeight), alignment: .top)
+                                    .offset(y: timelineOffset(for: slot.start, hourRange: hourRange, hourHeight: hourHeight))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .top)

@@ -18,7 +18,7 @@ from app.main import (
     _synthesize_safely,
     app,
 )
-from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, QuerySchedule, UpdateEvent
+from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, QuerySchedule, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
@@ -46,7 +46,7 @@ async def test_apply_validated_applies_ok_write_actions_and_returns_undo():
     action = CreateEvent(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
     validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
 
-    results = await _apply_validated(calendar, validated)
+    results = await _apply_validated(calendar, validated, [])
 
     calendar.apply.assert_called_once_with(action)
     assert results[0]["status"] == "applied"
@@ -60,7 +60,7 @@ async def test_apply_validated_reports_a_failed_write_without_crashing():
     action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW, new_end=LATER)
     validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
 
-    results = await _apply_validated(calendar, validated)
+    results = await _apply_validated(calendar, validated, [])
 
     assert results[0]["status"] == "failed"
     assert "not found" in results[0]["reason"]
@@ -73,10 +73,37 @@ async def test_apply_validated_leaves_needs_confirmation_untouched():
         ValidatedAction(action=action, status=ValidationStatus.NEEDS_CONFIRMATION, reason="Ambiguous.")
     ]
 
-    results = await _apply_validated(calendar, validated)
+    results = await _apply_validated(calendar, validated, [])
 
     calendar.apply.assert_not_called()
     assert results[0]["status"] == "needs_confirmation"
+
+
+async def test_apply_validated_attaches_real_candidate_slots_for_find_free_time():
+    calendar = MagicMock()
+    action = FindFreeTime(
+        confidence=0.9, window_start=NOW, window_end=NOW.replace(hour=20), duration_minutes=60
+    )
+    validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
+    events = [{
+        "start": {"dateTime": NOW.isoformat()}, "end": {"dateTime": LATER.isoformat()},
+    }]
+
+    results = await _apply_validated(calendar, validated, events)
+
+    calendar.apply.assert_not_called()
+    assert results[0]["candidate_slots"][0]["start"] == LATER.isoformat()
+
+
+async def test_apply_validated_omits_candidate_slots_when_nothing_is_free():
+    calendar = MagicMock()
+    action = FindFreeTime(confidence=0.9, window_start=NOW, window_end=LATER, duration_minutes=60)
+    validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
+    events = [{"start": {"dateTime": NOW.isoformat()}, "end": {"dateTime": LATER.isoformat()}}]
+
+    results = await _apply_validated(calendar, validated, events)
+
+    assert "candidate_slots" not in results[0]
 
 
 def test_final_reply_trusts_the_model_when_nothing_failed():

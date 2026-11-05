@@ -8,6 +8,7 @@ from googleapiclient.errors import HttpError
 
 from app.auth.supabase import verify_session
 from app.calendar.context import fetch_calendar_context
+from app.calendar.free_time import find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.intent.calendar_view import parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
@@ -55,10 +56,17 @@ async def _authenticate(access_token: str) -> dict:
     return await verify_session(access_token)
 
 
-async def _apply_validated(calendar: GoogleCalendarClient, validated: list[ValidatedAction]) -> list[dict]:
+async def _apply_validated(
+    calendar: GoogleCalendarClient, validated: list[ValidatedAction], events: list[dict]
+) -> list[dict]:
     """Writes every action the validator marked "ok" to the real calendar.
     needs_confirmation/rejected actions are left untouched — they need a
     confirmation round-trip with the user that doesn't exist yet.
+
+    find_free_time never writes anything — instead it gets real candidate
+    slots attached (`events` is the same already-fetched calendar context
+    used for intent grounding), so the client can highlight them on the
+    grid instead of only speaking them in the reply.
     """
     results = []
     for v in validated:
@@ -71,6 +79,12 @@ async def _apply_validated(calendar: GoogleCalendarClient, validated: list[Valid
             except HttpError as exc:
                 result["status"] = "failed"
                 result["reason"] = f"Google Calendar error: {exc.reason}"
+        elif v.status == ValidationStatus.OK and isinstance(v.action, FindFreeTime):
+            slots = find_candidate_slots(v.action.window_start, v.action.window_end, v.action.duration_minutes, events)
+            if slots:
+                result["candidate_slots"] = [
+                    {"start": slot["start"].isoformat(), "end": slot["end"].isoformat()} for slot in slots
+                ]
         results.append(result)
     return results
 
@@ -239,7 +253,7 @@ async def voice_session(ws: WebSocket) -> None:
         )
         if has_writes:
             await ws.send_json({"type": "status", "message": "Updating your calendar…"})
-        results = await _apply_validated(calendar, validated)
+        results = await _apply_validated(calendar, validated, calendar_context["events"])
         reply = _final_reply(intent_result.reply, results)
         await ws.send_json({"type": "status", "message": "Responding…"})
     except Exception:

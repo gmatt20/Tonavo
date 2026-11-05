@@ -10,4 +10,12 @@ struct ValidatedActionDTO: Decodable {
     /// opaque to the client, handed straight back to POST /actions/undo if
     /// the user taps Undo. See server/app/schemas/undo.py.
     let undo: [String: JSONValue]?
+    /// Present only for a find_free_time action that found something open
+    /// — real candidate times, for the Dashboard to highlight.
+    let candidateSlots: [CandidateSlotDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case action, status, reason, undo
+        case candidateSlots = "candidate_slots"
+    }
 }

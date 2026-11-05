@@ -151,9 +151,9 @@ struct DashboardView: View {
             } else {
                 switch appState.calendarViewMode {
                 case .day:
-                    CalendarDayTimeline(events: appState.previewEvents)
+                    CalendarDayTimeline(events: appState.previewEvents, highlightedSlots: appState.highlightedSlots)
                 case .week:
-                    CalendarWeekTimeline(days: previewDays)
+                    CalendarWeekTimeline(days: previewDays, highlightedSlots: appState.highlightedSlots)
                 case .month:
                     CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents)
                 case .year:

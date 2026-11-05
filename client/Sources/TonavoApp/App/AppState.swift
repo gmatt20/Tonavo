@@ -50,6 +50,12 @@ final class AppState: ObservableObject {
     /// wide the window happens to be.
     @Published var calendarViewMode: CalendarViewMode = .day
     @Published var previewEvents: [CalendarEventDTO] = []
+    /// Real, computed-from-the-actual-calendar candidate times from the
+    /// last find_free_time, if any — the Dashboard highlights these on the
+    /// grid instead of the user having to parse exact times out of the
+    /// spoken reply. Cleared whenever a new command starts or the overlay
+    /// is dismissed, same as pendingUndo/pendingConfirmations.
+    @Published var highlightedSlots: [CandidateSlotDTO] = []
 
     /// Off by default — opt in rather than silently changing existing
     /// (visual-only) behavior. Persisted so it survives relaunches.
@@ -86,6 +92,7 @@ final class AppState: ObservableObject {
         isSignedIn = false
         history = []
         previewEvents = []
+        highlightedSlots = []
         calendarViewMode = .day
         focusWindowStart = Calendar.current.startOfDay(for: Date())
         focusWindowEnd = Calendar.current.date(byAdding: .day, value: 1, to: focusWindowStart) ?? Date()

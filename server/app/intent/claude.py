@@ -63,6 +63,10 @@ Rules:
   real events and times, or say plainly that nothing's scheduled. For a change,
   confirm in plain language what you're doing. Never reply with just "Done" or
   nothing to say.
+- find_free_time's actual candidate times are computed separately from the real
+  calendar and shown highlighted on the user's screen — don't recite a list of
+  exact times in the reply. A short, warm line is enough ("A few spots open up
+  Thursday afternoon — take a look"). Nothing is booked until they pick one.
 
 # ACTIVE CONVERSATION
 Recent widget turns, when provided, are reference data for this conversation only.

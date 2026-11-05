@@ -315,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // button could linger on screen through an unrelated new result.
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
+        appState.highlightedSlots = []
         currentHistoryEntryID = nil
         overlay.show()
 
@@ -447,6 +448,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .map(\.action)
         overlay.model.pendingUndo = undoActions
         overlay.model.pendingUndoDirection = .undo
+        appState.highlightedSlots = message.actions.flatMap { $0.candidateSlots ?? [] }
 
         await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
         // No speakIfEnabled call here: when speech was requested, the server
@@ -760,6 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
         overlay.model.workingStatus = "Thinking…"
+        appState.highlightedSlots = []
         currentHistoryEntryID = nil
     }
 
