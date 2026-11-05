@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await self?.beginSession() }
         }
         hotkey.onRecordingStop = { [weak self] in
-            Task { @MainActor in self?.endSession() }
+            Task { @MainActor in await self?.endSession() }
         }
         hotkey.isShowingResult = { [weak self] in
             switch self?.overlay.model.state {
@@ -323,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Mic capture only starts once the server has actually answered —
         // a dead server must never leave the mic listening into the void.
         client.onConnected = { [weak self, weak client] in
-            Task { @MainActor in self?.startMic(for: client) }
+            Task { @MainActor in await self?.startMic(for: client) }
         }
         client.onTranscript = { [weak self, weak client] text, _ in
             Task { @MainActor in
@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    private func startMic(for client: VoiceSessionClient?) {
+    private func startMic(for client: VoiceSessionClient?) async {
         guard let client, client === session else { return } // recording already stopped
         overlay.model.state = .listening
         // AudioCapture delivers samples on its serial delegate queue; hop to
@@ -386,11 +386,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await self?.microphoneFailed(message, for: client) }
         }
         do {
-            try audio.start(preferredDeviceUID: appState.selectedMicrophoneUID)
+            try await audio.start(preferredDeviceUID: appState.selectedMicrophoneUID)
         } catch {
-            Task { @MainActor [weak self, weak client] in
-                await self?.microphoneFailed(error.localizedDescription, for: client)
-            }
+            await microphoneFailed(error.localizedDescription, for: client)
         }
     }
 
@@ -416,7 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.cancel()
         session = nil
         hotkey.resetRecording()
-        audio.stop()
+        await audio.stop()
         overlay.model.state = .error(message)
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         await persistHistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true, undo: [])
@@ -424,9 +422,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speakIfEnabled(message)
     }
 
-    private func endSession() {
+    private func endSession() async {
         guard session != nil else { return } // beginSession bailed out (e.g. not signed in)
-        audio.stop()
+        await audio.stop()
         overlay.model.state = .working
         overlay.model.workingStatus = "Thinking…" // the default, until the server reports a real step
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
@@ -753,7 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func cancelInFlightWork() {
         onboardingAttemptID = nil
-        audio.stop()
+        Task { await audio.stop() } // cancelling, not ending — no ordering to preserve
         session?.cancel()
         session = nil
         speechOutput.stop()
