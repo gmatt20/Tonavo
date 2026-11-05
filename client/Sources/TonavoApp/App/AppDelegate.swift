@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isRestoringSession = false
             showPrimaryWindow()
             refreshTodaysPreview()
+            refreshTodayStrip()
             refreshHistory()
         }
     }
@@ -220,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
         }
         refreshTodaysPreview()
+        refreshTodayStrip()
         refreshHistory()
     }
 
@@ -458,6 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = (focusWindow.start, focusWindow.end)
             refreshCalendarPreview(start: window.0, end: window.1, mode: .inferred(from: window))
         }
+        refreshTodayStrip()
     }
 
     /// Hydrates the Dashboard's journal from the server — history now lives
@@ -541,6 +544,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshTodaysPreview() {
         let (start, end) = CalendarViewMode.day.window(containing: Date())
         refreshCalendarPreview(start: start, end: end, mode: .day)
+    }
+
+    /// Keeps the agenda strip's "today" data correct independent of
+    /// whatever window the grid itself is showing — called on every
+    /// trigger that could plausibly have changed today's events.
+    private func refreshTodayStrip() {
+        let generation = accountGeneration
+        let (start, end) = CalendarViewMode.day.window(containing: Date())
+        Task { [weak self] in
+            guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
+            let events = (try? await CalendarAPI.preview(start: start, end: end, accessToken: accessToken)) ?? []
+            guard self.accountGeneration == generation else { return }
+            self.appState.todayEvents = events
+        }
     }
 
     /// Updates the Dashboard's calendar preview to a specific window and
@@ -634,6 +651,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
 
             if self.conversation.id == conversationID { self.speakIfEnabled(summary) }
+
+            // A confirmed action can change what's on the currently
+            // displayed window and/or today, independent of this command's
+            // original focus_window (there wasn't a new one here at all).
+            self.refreshCalendarPreview(
+                start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd,
+                mode: self.appState.calendarViewMode
+            )
+            self.refreshTodayStrip()
         }
     }
 
@@ -727,6 +753,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd,
                 mode: self.appState.calendarViewMode
             )
+            self.refreshTodayStrip()
         }
     }
 

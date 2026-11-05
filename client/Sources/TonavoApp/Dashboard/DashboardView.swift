@@ -45,6 +45,7 @@ struct DashboardView: View {
                 hero
 
                 if appState.isSignedIn {
+                    AgendaStrip(events: appState.todayEvents)
                     calendarPreview
                     historyJournal
                 } else {

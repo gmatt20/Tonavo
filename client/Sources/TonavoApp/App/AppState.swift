@@ -50,6 +50,12 @@ final class AppState: ObservableObject {
     /// wide the window happens to be.
     @Published var calendarViewMode: CalendarViewMode = .day
     @Published var previewEvents: [CalendarEventDTO] = []
+    /// Today's real events, independent of whatever window the grid above
+    /// is currently showing — a stable anchor for the Dashboard's agenda
+    /// strip so a voice-driven "show me next week" never makes today's own
+    /// plan disappear from view. Refreshed on the same triggers as
+    /// `previewEvents` (launch, sign-in, any applied action, undo/redo).
+    @Published var todayEvents: [CalendarEventDTO] = []
     /// Real, computed-from-the-actual-calendar candidate times from the
     /// last find_free_time, if any — the Dashboard highlights these on the
     /// grid instead of the user having to parse exact times out of the
@@ -92,6 +98,7 @@ final class AppState: ObservableObject {
         isSignedIn = false
         history = []
         previewEvents = []
+        todayEvents = []
         highlightedSlots = []
         calendarViewMode = .day
         focusWindowStart = Calendar.current.startOfDay(for: Date())
