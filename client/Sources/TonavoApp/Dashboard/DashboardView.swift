@@ -37,6 +37,7 @@ struct DashboardView: View {
     /// Drives the event detail sheet — set by tapping any event chip or
     /// block, on the agenda strip or the grid itself.
     @State private var selectedEvent: CalendarEventDTO?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         // One page, one scroll region — a calendar preview (especially a
@@ -210,7 +211,29 @@ struct DashboardView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .frame(width: 220)
+
+            Button {
+                openURL(googleCalendarWebURL)
+            } label: {
+                Image(systemName: "arrow.up.forward.square")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.ink.opacity(0.5))
+            .accessibilityLabel("Open this \(appState.calendarViewMode.label.lowercased()) in Google Calendar")
         }
+    }
+
+    /// The release valve for whatever window is currently displayed —
+    /// anything Tonavo deliberately doesn't rebuild (recurring-series
+    /// surgery, attachments, guest permissions) is one click from the real
+    /// editor at the exact day/week/month already on screen.
+    private var googleCalendarWebURL: URL {
+        let calendar = Calendar.current
+        let anchor = displayWindow.start
+        let components = calendar.dateComponents([.year, .month, .day], from: anchor)
+        let path = "/calendar/u/0/r/\(appState.calendarViewMode.googleCalendarWebRoute)"
+            + "/\(components.year ?? 2026)/\(components.month ?? 1)/\(components.day ?? 1)"
+        return URL(string: "https://calendar.google.com" + path) ?? URL(string: "https://calendar.google.com")!
     }
 
     /// `focusWindowStart`/`End` nudged inward, away from their own exact

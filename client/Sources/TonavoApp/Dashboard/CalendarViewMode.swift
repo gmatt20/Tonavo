@@ -47,6 +47,18 @@ enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Google Calendar's own web route segment for this mode — the release
+    /// valve that opens whatever Tonavo is currently showing in the real
+    /// app for anything Tonavo deliberately doesn't rebuild. Google's web
+    /// UI has no year view at all, so `.year` falls back to `month`.
+    var googleCalendarWebRoute: String {
+        switch self {
+        case .day: "day"
+        case .week: "week"
+        case .month, .year: "month"
+        }
+    }
+
     /// Which mode a resolved window most likely means, for inferring a mode
     /// from a voice command's `focus_window` rather than a deliberate click
     /// — mirrors the day/week/month/year grid thresholds the Dashboard
