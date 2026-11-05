@@ -17,12 +17,17 @@ final class MainWindowController {
     private let onUndoToggle: (UUID) -> Void
     private let onDeleteHistoryEntry: (UUID) -> Void
     private let onClearHistory: () -> Void
+    private let onCalendarModeChange: (CalendarViewMode) -> Void
+    private let onCalendarNavigate: (Int) -> Void
+    private let onCalendarToday: () -> Void
     private var window: NSWindow?
 
     init(
         appState: AppState, onboarding: OnboardingProgress, connection: CalendarConnectionModel, permissions: PermissionsModel,
         firstConversation: FirstConversationModel, overlay: OverlayModel, onEndOnboardingConversation: @escaping () -> Void, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
-        onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void
+        onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void,
+        onCalendarModeChange: @escaping (CalendarViewMode) -> Void, onCalendarNavigate: @escaping (Int) -> Void,
+        onCalendarToday: @escaping () -> Void
     ) {
         self.appState = appState
         self.onboarding = onboarding
@@ -36,6 +41,9 @@ final class MainWindowController {
         self.onUndoToggle = onUndoToggle
         self.onDeleteHistoryEntry = onDeleteHistoryEntry
         self.onClearHistory = onClearHistory
+        self.onCalendarModeChange = onCalendarModeChange
+        self.onCalendarNavigate = onCalendarNavigate
+        self.onCalendarToday = onCalendarToday
     }
 
     func show() {
@@ -45,7 +53,9 @@ final class MainWindowController {
                     appState: appState, onboarding: onboarding, connection: connection, permissions: permissions,
                     firstConversation: firstConversation, overlay: overlay, onEndOnboardingConversation: onEndOnboardingConversation,
                     onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
-                    onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
+                    onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory,
+                    onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
+                    onCalendarToday: onCalendarToday
                 )
             )
             let win = NSWindow(

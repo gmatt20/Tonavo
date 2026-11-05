@@ -54,7 +54,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ),
             onUndoToggle: { [weak self] entryID in self?.toggleUndo(for: entryID) },
             onDeleteHistoryEntry: { [weak self] entryID in self?.deleteHistoryEntry(entryID) },
-            onClearHistory: { [weak self] in self?.clearHistory() }
+            onClearHistory: { [weak self] in self?.clearHistory() },
+            onCalendarModeChange: { [weak self] mode in
+                guard let self else { return }
+                self.setCalendarView(mode: mode, anchor: self.appState.focusWindowStart)
+            },
+            onCalendarNavigate: { [weak self] direction in self?.navigateCalendar(by: direction) },
+            onCalendarToday: { [weak self] in
+                guard let self else { return }
+                self.setCalendarView(mode: self.appState.calendarViewMode, anchor: Date())
+            }
         )
         setUpStatusItem()
         do { try hotkey.configure(shortcut: appState.voiceShortcut) }
@@ -351,7 +360,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessToken: accessToken,
             speakRepliesEnabled: appState.speakRepliesEnabled,
             timeZoneIdentifier: appState.effectiveTimeZoneIdentifier,
-            conversation: conversation.turns
+            conversation: conversation.turns,
+            calendarView: CalendarViewContext(
+                mode: appState.calendarViewMode,
+                windowStart: appState.focusWindowStart,
+                windowEnd: appState.focusWindowEnd
+            )
         )
     }
 
@@ -441,7 +455,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard accountGeneration == generation else { return }
         if let focusWindow = message.focusWindow {
-            refreshCalendarPreview(start: focusWindow.start, end: focusWindow.end)
+            let window = (focusWindow.start, focusWindow.end)
+            refreshCalendarPreview(start: window.0, end: window.1, mode: .inferred(from: window))
         }
     }
 
@@ -524,17 +539,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Dashboard's calendar preview defaults to today until a command
     /// gives it something more specific to focus on.
     private func refreshTodaysPreview() {
-        let startOfDay = Calendar.current.startOfDay(for: Date())
-        let endOfDay = Calendar.current.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay
-        refreshCalendarPreview(start: startOfDay, end: endOfDay)
+        let (start, end) = CalendarViewMode.day.window(containing: Date())
+        refreshCalendarPreview(start: start, end: end, mode: .day)
     }
 
-    /// Updates the Dashboard's calendar preview to a specific window — the
-    /// day/week/range the last voice command was actually about.
-    private func refreshCalendarPreview(start: Date, end: Date) {
+    /// Updates the Dashboard's calendar preview to a specific window and
+    /// grid shape — the single place that keeps `appState.focusWindowStart`
+    /// `/End`/`calendarViewMode` (the shared source of truth with the
+    /// agent) and the real fetched events in sync with each other.
+    private func refreshCalendarPreview(start: Date, end: Date, mode: CalendarViewMode) {
         let generation = accountGeneration
         appState.focusWindowStart = start
         appState.focusWindowEnd = end
+        appState.calendarViewMode = mode
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
             let events = (try? await CalendarAPI.preview(
@@ -543,6 +560,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard self.accountGeneration == generation else { return }
             self.appState.previewEvents = events
         }
+    }
+
+    /// A deliberate Day/Week/Month/Year choice from the Settings-style
+    /// control on the Dashboard — keeps the current anchor (e.g. switching
+    /// from Week to Month while looking at a specific week lands on the
+    /// month containing that week's start), not always "today."
+    private func setCalendarView(mode: CalendarViewMode, anchor: Date) {
+        let (start, end) = mode.window(containing: anchor)
+        refreshCalendarPreview(start: start, end: end, mode: mode)
+    }
+
+    /// Prev/Next — moves by one unit of the current mode from the current
+    /// anchor (a week back from whatever week is showing, a month forward
+    /// from whatever month is showing, etc.).
+    private func navigateCalendar(by direction: Int) {
+        let calendar = Calendar.current
+        let nextAnchor = calendar.date(
+            byAdding: appState.calendarViewMode.calendarComponent, value: direction, to: appState.focusWindowStart
+        ) ?? appState.focusWindowStart
+        setCalendarView(mode: appState.calendarViewMode, anchor: nextAnchor)
     }
 
     /// Applies every action the server held back for confirmation, now that
@@ -686,7 +723,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.speakIfEnabled(summary)
             }
 
-            self.refreshCalendarPreview(start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd)
+            self.refreshCalendarPreview(
+                start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd,
+                mode: self.appState.calendarViewMode
+            )
         }
     }
 

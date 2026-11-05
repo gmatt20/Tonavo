@@ -15,6 +15,9 @@ struct MainAppView: View {
     var onUndoToggle: (UUID) -> Void
     var onDeleteHistoryEntry: (UUID) -> Void
     var onClearHistory: () -> Void
+    var onCalendarModeChange: (CalendarViewMode) -> Void
+    var onCalendarNavigate: (Int) -> Void
+    var onCalendarToday: () -> Void
 
     var body: some View {
         Group {
@@ -50,7 +53,9 @@ struct MainAppView: View {
             default:
                 DashboardView(
                     appState: appState, onSignIn: onSignIn, accountActions: accountActions,
-                    onUndoToggle: onUndoToggle, onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
+                    onUndoToggle: onUndoToggle, onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory,
+                    onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
+                    onCalendarToday: onCalendarToday
                 )
             }
         }

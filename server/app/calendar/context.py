@@ -14,11 +14,21 @@ CONTEXT_WINDOW_PAST = timedelta(days=1)
 CONTEXT_WINDOW_FUTURE = timedelta(days=14)
 
 
-async def fetch_calendar_context(calendar: GoogleCalendarClient) -> tuple[dict, set[str]]:
+async def fetch_calendar_context(
+    calendar: GoogleCalendarClient, additional_window: tuple[datetime, datetime] | None = None
+) -> tuple[dict, set[str]]:
+    """`additional_window` is what's currently displayed on the Dashboard,
+    if the client sent one — a command like "move that meeting" referring
+    to a week the user navigated to (rather than "now") needs that week's
+    events actually present here, not just the default window around now.
+    """
     now = datetime.now(timezone.utc)
-    events = await asyncio.to_thread(
-        calendar.list_events, now - CONTEXT_WINDOW_PAST, now + CONTEXT_WINDOW_FUTURE
-    )
+    window_start = now - CONTEXT_WINDOW_PAST
+    window_end = now + CONTEXT_WINDOW_FUTURE
+    if additional_window is not None:
+        window_start = min(window_start, additional_window[0])
+        window_end = max(window_end, additional_window[1])
+    events = await asyncio.to_thread(calendar.list_events, window_start, window_end)
     calendar_context = {"now": now.isoformat(), "events": events}
     existing_event_ids = {event["id"] for event in events}
     return calendar_context, existing_event_ids

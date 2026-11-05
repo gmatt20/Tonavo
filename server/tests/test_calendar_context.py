@@ -1,6 +1,7 @@
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
-from app.calendar.context import fetch_calendar_context
+from app.calendar.context import CONTEXT_WINDOW_FUTURE, CONTEXT_WINDOW_PAST, fetch_calendar_context
 
 
 async def test_fetch_calendar_context_builds_context_from_real_events():
@@ -11,3 +12,44 @@ async def test_fetch_calendar_context_builds_context_from_real_events():
 
     assert "events" in calendar_context and "now" in calendar_context
     assert existing_event_ids == {"evt_1", "evt_2"}
+
+
+async def test_fetch_calendar_context_defaults_to_the_window_around_now():
+    calendar = MagicMock()
+    calendar.list_events.return_value = []
+
+    await fetch_calendar_context(calendar)
+
+    start, end = calendar.list_events.call_args[0]
+    now = datetime.now(timezone.utc)
+    assert abs(start - (now - CONTEXT_WINDOW_PAST)) < timedelta(seconds=5)
+    assert abs(end - (now + CONTEXT_WINDOW_FUTURE)) < timedelta(seconds=5)
+
+
+async def test_fetch_calendar_context_widens_to_cover_a_displayed_window_outside_the_default():
+    calendar = MagicMock()
+    calendar.list_events.return_value = []
+    # A month the user navigated to, well outside the default +/- window.
+    far_start = datetime.now(timezone.utc) + timedelta(days=60)
+    far_end = far_start + timedelta(days=30)
+
+    await fetch_calendar_context(calendar, additional_window=(far_start, far_end))
+
+    start, end = calendar.list_events.call_args[0]
+    assert start <= far_start
+    assert end >= far_end
+
+
+async def test_fetch_calendar_context_never_narrows_below_the_default_window():
+    calendar = MagicMock()
+    calendar.list_events.return_value = []
+    # A displayed window entirely inside the default +/- window shouldn't
+    # shrink the fetch — the default is still the floor.
+    now = datetime.now(timezone.utc)
+    narrow_window = (now, now + timedelta(hours=1))
+
+    await fetch_calendar_context(calendar, additional_window=narrow_window)
+
+    start, end = calendar.list_events.call_args[0]
+    assert start <= now - CONTEXT_WINDOW_PAST + timedelta(seconds=5)
+    assert end >= now + CONTEXT_WINDOW_FUTURE - timedelta(seconds=5)

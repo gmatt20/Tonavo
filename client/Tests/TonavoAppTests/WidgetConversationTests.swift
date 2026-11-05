@@ -63,4 +63,28 @@ struct WidgetConversationTests {
         #expect(outcomes[0]["undo"] == nil)
         #expect(payload["access_token"] as? String == "token")
     }
+
+    @Test func handshakeOmitsCalendarViewByDefaultAndEncodesItWhenGiven() throws {
+        let withoutView = VoiceSessionHandshake(
+            accessToken: "token", speakReplies: false, timezone: "UTC", conversation: []
+        )
+        let withoutViewPayload = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(withoutView)) as? [String: Any]
+        )
+        #expect(withoutViewPayload["calendar_view"] == nil)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let withView = VoiceSessionHandshake(
+            accessToken: "token", speakReplies: false, timezone: "UTC", conversation: [],
+            calendarView: CalendarViewContext(mode: .week, windowStart: start, windowEnd: start.addingTimeInterval(604_800))
+        )
+        let withViewPayload = try #require(
+            JSONSerialization.jsonObject(with: encoder.encode(withView)) as? [String: Any]
+        )
+        let view = try #require(withViewPayload["calendar_view"] as? [String: Any])
+        #expect(view["mode"] as? String == "week")
+        #expect(view["window_start"] as? String == "2001-01-01T00:00:00Z")
+    }
 }

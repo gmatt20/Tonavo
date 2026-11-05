@@ -24,6 +24,13 @@ struct DashboardView: View {
     /// undoing the calendar action it describes.
     var onDeleteHistoryEntry: (UUID) -> Void
     var onClearHistory: () -> Void
+    /// Switches the Day/Week/Month/Year grid shape, keeping the current
+    /// anchor date. Shared with the agent — see `AppDelegate`'s
+    /// `calendar_view` handshake field.
+    var onCalendarModeChange: (CalendarViewMode) -> Void
+    /// Moves by one unit of the current mode: -1/+1 for Prev/Next.
+    var onCalendarNavigate: (Int) -> Void
+    var onCalendarToday: () -> Void
 
     @State private var isShowingClearConfirmation = false
     @State private var isShowingSettings = false
@@ -121,39 +128,72 @@ struct DashboardView: View {
 
     // MARK: - Signed in: calendar preview + settings + history
 
-    /// Whatever day/week/range the last voice command was actually about —
-    /// every action already carries resolved absolute times, so the server
-    /// reports that span back as `focus_window` and this just renders real
-    /// events for it. Defaults to today until a command gives it something
-    /// more specific to focus on.
+    /// Whatever day/week/month/year the last voice command was actually
+    /// about, or wherever the user last clicked to — a deliberate, shared
+    /// Day/Week/Month/Year + Prev/Next choice (`appState.calendarViewMode`),
+    /// not just derived from however wide the last resolved window happened
+    /// to be. The same window is what gets told to the agent as "currently
+    /// on screen" — see `AppDelegate`'s `calendar_view` handshake field.
     ///
     /// Reads as an actual calendar, Google/Apple Calendar style, not a log:
-    /// a single day is an hourly timeline; a few days to roughly two weeks
-    /// lay out as day columns sharing that same hourly timeline, like a
-    /// real week view; roughly a month is a true month grid, weeks as rows;
-    /// wider still, a year of mini month grids, like Calendar's Year view.
+    /// a single day is an hourly timeline; a week lays out as day columns
+    /// sharing that same hourly timeline; a month is a true grid, weeks as
+    /// rows; a year is a grid of mini month grids, like Calendar's Year view.
     private var calendarPreview: some View {
         VStack(alignment: .leading, spacing: 12) {
+            calendarNavigationBar
+
+            if appState.calendarViewMode == .day, appState.previewEvents.isEmpty {
+                Text("Nothing scheduled.")
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.ink.opacity(0.45))
+                    .padding(.vertical, 4)
+            } else {
+                switch appState.calendarViewMode {
+                case .day:
+                    CalendarDayTimeline(events: appState.previewEvents)
+                case .week:
+                    CalendarWeekTimeline(days: previewDays)
+                case .month:
+                    CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents)
+                case .year:
+                    CalendarYearGrid(yearStart: displayWindow.start, events: appState.previewEvents)
+                }
+            }
+        }
+    }
+
+    private var calendarNavigationBar: some View {
+        HStack(spacing: 10) {
             Text(focusWindowLabel)
                 .font(Theme.TypeScale.title)
                 .foregroundStyle(Theme.ink.opacity(0.7))
 
-            if previewDays.count <= 1 {
-                if appState.previewEvents.isEmpty {
-                    Text("Nothing scheduled.")
-                        .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.45))
-                        .padding(.vertical, 4)
-                } else {
-                    CalendarDayTimeline(events: appState.previewEvents)
+            Spacer(minLength: 0)
+
+            HStack(spacing: 2) {
+                Button { onCalendarNavigate(-1) } label: {
+                    Image(systemName: "chevron.left")
                 }
-            } else if previewDays.count <= 14 {
-                CalendarWeekTimeline(days: previewDays)
-            } else if previewDays.count <= 45 {
-                CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents)
-            } else {
-                CalendarYearGrid(yearStart: displayWindow.start, events: appState.previewEvents)
+                .accessibilityLabel("Previous \(appState.calendarViewMode.label.lowercased())")
+                Button("Today", action: onCalendarToday)
+                    .font(Theme.TypeScale.caption)
+                Button { onCalendarNavigate(1) } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .accessibilityLabel("Next \(appState.calendarViewMode.label.lowercased())")
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.ink.opacity(0.6))
+
+            Picker("", selection: Binding(get: { appState.calendarViewMode }, set: onCalendarModeChange)) {
+                ForEach(CalendarViewMode.allCases, id: \.self) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 220)
         }
     }
 
@@ -394,13 +434,15 @@ private struct HistoryRow: View {
 }
 
 #Preview("Signed out") {
-    DashboardView(appState: AppState(), onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    DashboardView(appState: AppState(), onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
-    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
 }
 
 #Preview("Signed in, week grid") {
@@ -416,6 +458,7 @@ private struct HistoryRow: View {
     }
     state.focusWindowStart = today
     state.focusWindowEnd = calendar.date(byAdding: .day, value: 7, to: today)!
+    state.calendarViewMode = .week
     state.previewEvents = [
         CalendarEventDTO(
             id: "1", summary: "Run", start: .init(dateTime: time(1, 6), date: nil),
@@ -431,7 +474,8 @@ private struct HistoryRow: View {
             id: "4", summary: "Run", start: .init(dateTime: time(5, 6), date: nil),
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
-    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
 }
 
 #Preview("Signed in, with history") {
@@ -448,5 +492,6 @@ private struct HistoryRow: View {
             transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true
         ),
     ]
-    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
+    return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {})
 }

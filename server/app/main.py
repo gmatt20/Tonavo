@@ -9,6 +9,7 @@ from googleapiclient.errors import HttpError
 from app.auth.supabase import verify_session
 from app.calendar.context import fetch_calendar_context
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
+from app.intent.calendar_view import parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import parse_conversation
 from app.routes.actions import router as actions_router
@@ -153,9 +154,10 @@ async def voice_session(ws: WebSocket) -> None:
 
     First client message must be {"access_token": "<supabase session token>",
     "speak_replies": bool, "timezone": "<IANA name, e.g. America/Los_Angeles>",
-    "conversation": [<recent widget turns, optional>]}.
-    Every message after that is a raw audio chunk until the client sends the
-    sentinel text message "__end__".
+    "conversation": [<recent widget turns, optional>],
+    "calendar_view": {"mode": "day"|"week"|"month"|"year", "window_start": ...,
+    "window_end": ...} | null}. Every message after that is a raw audio chunk
+    until the client sends the sentinel text message "__end__".
     """
     await ws.accept()
     handshake = await ws.receive_json()
@@ -170,8 +172,10 @@ async def voice_session(ws: WebSocket) -> None:
     try:
         user = await _authenticate(handshake.get("access_token", ""))
         conversation = parse_conversation(handshake.get("conversation", []))
+        calendar_view = parse_calendar_view(handshake.get("calendar_view"))
         calendar = await GoogleCalendarClient.for_user(user["id"])
-        calendar_context, existing_event_ids = await fetch_calendar_context(calendar)
+        additional_window = (calendar_view.window_start, calendar_view.window_end) if calendar_view else None
+        calendar_context, existing_event_ids = await fetch_calendar_context(calendar, additional_window)
     except (ValueError, NoLinkedGoogleAccount) as exc:
         await ws.send_json({"type": "error", "message": str(exc)})
         await ws.close()
@@ -213,7 +217,9 @@ async def voice_session(ws: WebSocket) -> None:
     speculative_audio: asyncio.Task[bytes] | None = None
     try:
         await ws.send_json({"type": "status", "message": "Checking your calendar…"})
-        intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone, conversation)
+        intent_result = await _intent_parser.parse(
+            transcript, calendar_context, user_timezone, conversation, calendar_view
+        )
         # Start speaking the model's optimistic reply now, concurrently with
         # actually applying the actions (real Google Calendar API calls) —
         # by the time that finishes, the audio is often already synthesized

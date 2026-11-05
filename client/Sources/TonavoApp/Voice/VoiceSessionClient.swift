@@ -40,10 +40,13 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
         urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
     }
 
-    func start(accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String, conversation: [ConversationTurn] = []) {
+    func start(
+        accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String,
+        conversation: [ConversationTurn] = [], calendarView: CalendarViewContext? = nil
+    ) {
         handshake = VoiceSessionHandshake(
             accessToken: accessToken, speakReplies: speakRepliesEnabled,
-            timezone: timeZoneIdentifier, conversation: conversation
+            timezone: timeZoneIdentifier, conversation: conversation, calendarView: calendarView
         )
         expectsSpeech = speakRepliesEnabled
         let task = urlSession.webSocketTask(with: serverURL)
@@ -92,7 +95,9 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
     }
 
     private func sendJSON(_ object: some Encodable) {
-        guard let data = try? JSONEncoder().encode(object),
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601 // only the handshake's calendarView uses Date; harmless elsewhere
+        guard let data = try? encoder.encode(object),
               let text = String(data: data, encoding: .utf8) else { return }
         task?.send(.string(text)) { [weak self] error in
             if let error { self?.onError?("Handshake failed: \(error.localizedDescription)") }

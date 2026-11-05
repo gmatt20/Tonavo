@@ -36,11 +36,19 @@ final class AppState: ObservableObject {
 
     /// The date range the Dashboard's calendar preview is currently showing
     /// — whatever day/week/range the last voice command was actually about,
-    /// defaulting to today before any command has been given.
+    /// or wherever the user last clicked to, defaulting to today before
+    /// either has happened. This is the single shared source of truth
+    /// between the Dashboard's visual state and what the agent is told is
+    /// "currently on screen" (see `AppDelegate`'s `calendar_view` handshake
+    /// field) — the two stay in sync because both directions write here.
     @Published var focusWindowStart: Date = Calendar.current.startOfDay(for: Date())
     @Published var focusWindowEnd: Date = Calendar.current.date(
         byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())
     ) ?? Date()
+    /// Which grid shape the above window renders as — a deliberate choice
+    /// (the Day/Week/Month/Year control), not just derived from however
+    /// wide the window happens to be.
+    @Published var calendarViewMode: CalendarViewMode = .day
     @Published var previewEvents: [CalendarEventDTO] = []
 
     /// Off by default — opt in rather than silently changing existing
@@ -78,6 +86,7 @@ final class AppState: ObservableObject {
         isSignedIn = false
         history = []
         previewEvents = []
+        calendarViewMode = .day
         focusWindowStart = Calendar.current.startOfDay(for: Date())
         focusWindowEnd = Calendar.current.date(byAdding: .day, value: 1, to: focusWindowStart) ?? Date()
     }
