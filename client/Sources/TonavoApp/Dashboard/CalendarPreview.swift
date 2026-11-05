@@ -174,6 +174,9 @@ struct CalendarDayTimeline: View {
     /// Real, computed-from-the-calendar open slots from the last
     /// find_free_time, if any — see `AppState.highlightedSlots`.
     var highlightedSlots: [CandidateSlotDTO] = []
+    /// Opens the detail sheet — attendees, location, Join, Open in Google
+    /// Calendar — without rebuilding a full editor on the grid itself.
+    var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
     private let hourHeight: CGFloat = 46
 
     private var allDayEvents: [CalendarEventDTO] { events.filter(\.start.isAllDay) }
@@ -186,6 +189,7 @@ struct CalendarDayTimeline: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(allDayEvents) { event in
                         AllDayChip(event: event)
+                            .onTapGesture { onSelectEvent(event) }
                     }
                 }
             }
@@ -197,6 +201,7 @@ struct CalendarDayTimeline: View {
                         .padding(.leading, TimelineGridlines.labelWidth + 6)
                         .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
                         .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
+                        .onTapGesture { onSelectEvent(event) }
                 }
                 ForEach(highlightedSlots) { slot in
                     TimelineHighlightBlock(slot: slot)
@@ -222,6 +227,9 @@ struct CalendarWeekTimeline: View {
     /// Real, computed-from-the-calendar open slots from the last
     /// find_free_time, if any — see `AppState.highlightedSlots`.
     var highlightedSlots: [CandidateSlotDTO] = []
+    /// Opens the detail sheet — attendees, location, Join, Open in Google
+    /// Calendar — without rebuilding a full editor on the grid itself.
+    var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
     private let hourHeight: CGFloat = 40
 
     private var allEvents: [CalendarEventDTO] { days.flatMap(\.events) }
@@ -264,6 +272,7 @@ struct CalendarWeekTimeline: View {
                                 TimelineEventBlock(event: event)
                                     .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
                                     .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
+                                    .onTapGesture { onSelectEvent(event) }
                             }
                             ForEach(highlightedSlots(on: day)) { slot in
                                 TimelineHighlightBlock(slot: slot)
@@ -283,6 +292,7 @@ struct CalendarWeekTimeline: View {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(day.events.filter(\.start.isAllDay)) { event in
                                 AllDayChip(event: event)
+                                    .onTapGesture { onSelectEvent(event) }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -303,6 +313,9 @@ struct CalendarWeekTimeline: View {
 struct CalendarMonthGrid: View {
     let monthStart: Date
     let events: [CalendarEventDTO]
+    /// Opens the detail sheet — attendees, location, Join, Open in Google
+    /// Calendar — without rebuilding a full editor on the grid itself.
+    var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
     private static let maxVisiblePerCell = 2
 
     var body: some View {
@@ -322,7 +335,8 @@ struct CalendarMonthGrid: View {
                             date: day,
                             events: events(on: day),
                             isCurrentMonth: isInTargetMonth(day),
-                            maxVisible: Self.maxVisiblePerCell
+                            maxVisible: Self.maxVisiblePerCell,
+                            onSelectEvent: onSelectEvent
                         )
                     }
                 }
@@ -383,6 +397,7 @@ private struct MonthCell: View {
     let events: [CalendarEventDTO]
     let isCurrentMonth: Bool
     let maxVisible: Int
+    var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
 
     private var isToday: Bool { Calendar.current.isDateInToday(date) }
 
@@ -406,6 +421,7 @@ private struct MonthCell: View {
                         Theme.gold.opacity(isCurrentMonth ? 0.14 : 0.06),
                         in: RoundedRectangle(cornerRadius: 3)
                     )
+                    .onTapGesture { onSelectEvent(event) }
             }
             if events.count > maxVisible {
                 Text("+\(events.count - maxVisible)")

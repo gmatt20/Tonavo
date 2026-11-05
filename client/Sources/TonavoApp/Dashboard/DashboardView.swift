@@ -34,6 +34,9 @@ struct DashboardView: View {
 
     @State private var isShowingClearConfirmation = false
     @State private var isShowingSettings = false
+    /// Drives the event detail sheet — set by tapping any event chip or
+    /// block, on the agenda strip or the grid itself.
+    @State private var selectedEvent: CalendarEventDTO?
 
     var body: some View {
         // One page, one scroll region — a calendar preview (especially a
@@ -45,7 +48,7 @@ struct DashboardView: View {
                 hero
 
                 if appState.isSignedIn {
-                    AgendaStrip(events: appState.todayEvents)
+                    AgendaStrip(events: appState.todayEvents, onSelect: { selectedEvent = $0 })
                     calendarPreview
                     historyJournal
                 } else {
@@ -61,6 +64,9 @@ struct DashboardView: View {
         .background(Theme.surface)
         .sheet(isPresented: $isShowingSettings) {
             SettingsView(appState: appState, onDismiss: { isShowingSettings = false }, accountActions: accountActions)
+        }
+        .sheet(item: $selectedEvent) { event in
+            EventDetailSheet(event: event, onDismiss: { selectedEvent = nil })
         }
     }
 
@@ -152,11 +158,20 @@ struct DashboardView: View {
             } else {
                 switch appState.calendarViewMode {
                 case .day:
-                    CalendarDayTimeline(events: appState.previewEvents, highlightedSlots: appState.highlightedSlots)
+                    CalendarDayTimeline(
+                        events: appState.previewEvents, highlightedSlots: appState.highlightedSlots,
+                        onSelectEvent: { selectedEvent = $0 }
+                    )
                 case .week:
-                    CalendarWeekTimeline(days: previewDays, highlightedSlots: appState.highlightedSlots)
+                    CalendarWeekTimeline(
+                        days: previewDays, highlightedSlots: appState.highlightedSlots,
+                        onSelectEvent: { selectedEvent = $0 }
+                    )
                 case .month:
-                    CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents)
+                    CalendarMonthGrid(
+                        monthStart: displayWindow.start, events: appState.previewEvents,
+                        onSelectEvent: { selectedEvent = $0 }
+                    )
                 case .year:
                     CalendarYearGrid(yearStart: displayWindow.start, events: appState.previewEvents)
                 }
