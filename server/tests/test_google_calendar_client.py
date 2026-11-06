@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -9,6 +10,8 @@ from app.schemas.undo import UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
 LATER = datetime(2026, 11, 1, 16, 0, tzinfo=timezone.utc)
+NOW_ZONED = datetime(2026, 11, 1, 15, 0, tzinfo=ZoneInfo("America/New_York"))
+LATER_ZONED = datetime(2026, 11, 1, 16, 0, tzinfo=ZoneInfo("America/New_York"))
 
 
 @patch("app.calendar.google_calendar.get_refresh_token", new_callable=AsyncMock)
@@ -74,6 +77,54 @@ def test_apply_create_event_omits_unset_recurrence_and_color():
     _, kwargs = service.events().insert.call_args
     assert "recurrence" not in kwargs["body"]
     assert "colorId" not in kwargs["body"]
+
+
+def test_apply_create_event_sets_time_zone_when_the_datetime_carries_a_real_zone():
+    # Required by Google for recurring events specifically — it's what
+    # recurrence expansion uses to handle DST transitions across
+    # occurrences correctly, not just a nicety.
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Shift", start=NOW_ZONED, end=LATER_ZONED))
+    client.apply(action)
+
+    _, kwargs = service.events().insert.call_args
+    body = kwargs["body"]
+    assert body["start"]["timeZone"] == "America/New_York"
+    assert body["end"]["timeZone"] == "America/New_York"
+
+
+def test_apply_create_event_omits_time_zone_for_a_fixed_offset_datetime():
+    # Regression guard for the confirm/undo round trip: JSON can only carry
+    # a numeric offset, never an IANA name, so after that round trip
+    # tzinfo is always a fixed-offset datetime.timezone, not a ZoneInfo.
+    # Must omit "timeZone" cleanly here, never crash reading `.key`.
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Shift", start=NOW, end=LATER))
+    client.apply(action)
+
+    _, kwargs = service.events().insert.call_args
+    body = kwargs["body"]
+    assert "timeZone" not in body["start"]
+    assert "timeZone" not in body["end"]
+
+
+def test_apply_update_event_sets_time_zone_when_the_datetime_carries_a_real_zone():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "start": {"dateTime": NOW.isoformat()}, "end": {"dateTime": LATER.isoformat()},
+    }
+
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW_ZONED, new_end=LATER_ZONED)
+    client.apply(action)
+
+    _, kwargs = service.events().patch.call_args
+    body = kwargs["body"]
+    assert body["start"] == {"dateTime": NOW_ZONED.isoformat(), "timeZone": "America/New_York"}
+    assert body["end"] == {"dateTime": LATER_ZONED.isoformat(), "timeZone": "America/New_York"}
 
 
 def test_apply_update_event_only_patches_changed_fields():

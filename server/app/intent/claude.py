@@ -8,7 +8,16 @@ from app.config import settings
 from app.intent.base import IntentParser
 from app.intent.calendar_view import CalendarView
 from app.intent.conversation import ConversationTurn
-from app.schemas.actions import Action, IntentResult
+from app.schemas.actions import (
+    Action,
+    BlockTime,
+    CreateEvent,
+    DeleteEvent,
+    FindFreeTime,
+    IntentResult,
+    QuerySchedule,
+    UpdateEvent,
+)
 from pydantic import BaseModel, Field
 
 _SYSTEM_PROMPT = """# WHO YOU ARE
@@ -132,6 +141,16 @@ create_event with the first matching day's time — never one action per day:
 - "every weekday" -> "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
 - "every day" -> "RRULE:FREQ=DAILY"
 Bound a single week with ";COUNT=5"; leave it open-ended when they say "every"/"always."
+
+When the user states a TOTAL amount of time they need to complete ("twenty four hours
+this month," "10 hours total") via a recurring pattern, that total is a hard budget,
+not a hint — never just repeat the pattern across the whole stated date range. Divide
+the total by how much each repetition actually covers, and bound the recurrence to
+exactly that many repetitions (COUNT), stopping once the total is met, never exceeding
+it. Example: "I need 24 hours this month, weekends Saturday 6-10pm and Sunday 6-10pm"
+is 4 hours/day x 2 days = 8 hours per weekend; 24 / 8 = 3 weekends needed, not every
+weekend in the month — COUNT covers exactly 3 weekends' worth of occurrences (6 total
+for the two weekly days), never 4 or more.
 """
 
 class _ActionsInput(BaseModel):
@@ -154,7 +173,8 @@ _TOOL = {
 
 
 class ClaudeIntentParser(IntentParser):
-    """Fast structured-output intent parsing on Claude Haiku 4.5."""
+    """Structured-output intent parsing via Claude — model configurable
+    (see settings.intent_model)."""
 
     def __init__(self) -> None:
         self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
@@ -190,8 +210,19 @@ class ClaudeIntentParser(IntentParser):
 
         tool_use = next(b for b in response.content if b.type == "tool_use")
         parsed = _ActionsInput.model_validate(tool_use.input)
+        _localize_action_times(parsed.actions, user_timezone)
         reply = parsed.reply or _fallback_reply(parsed.actions)
         return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply)
+
+
+def _resolve_zone(user_timezone: str) -> ZoneInfo:
+    """Falls back to UTC for a malformed/unrecognized IANA name rather than
+    failing the whole command over it.
+    """
+    try:
+        return ZoneInfo(user_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
 
 
 def _current_time_grounding(user_timezone: str) -> str:
@@ -200,14 +231,43 @@ def _current_time_grounding(user_timezone: str) -> str:
     timezone conversion itself from a bare timestamp. That's exactly the
     kind of arithmetic it gets wrong, especially right around a day
     boundary, which is how a resolved date once landed on the wrong weekday
-    entirely. Falls back to UTC for a malformed/unrecognized IANA name
-    rather than failing the whole command over it.
+    entirely.
     """
-    try:
-        zone = ZoneInfo(user_timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        zone = ZoneInfo("UTC")
+    zone = _resolve_zone(user_timezone)
     return datetime.now(zone).strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
+
+
+def _localize_action_times(actions: list[Action], user_timezone: str) -> None:
+    """Guarantees every datetime an action carries is timezone-aware under a
+    real ZoneInfo before it ever leaves the intent parser — never trust the
+    model to have embedded a UTC offset itself. A naive value (the model
+    resolved into local time but didn't suffix an offset) is localized as
+    that zone; an already-aware value (the model did include a numeric
+    offset) is just re-expressed under the named zone so later code can read
+    a real IANA name off it (see google_calendar.py's _event_body). Without
+    this, a naive timestamp reaches Google's API with no offset and no
+    "timeZone" field, and the Calendar API rejects it outright.
+    """
+    zone = _resolve_zone(user_timezone)
+
+    def localize(dt: datetime) -> datetime:
+        return dt.replace(tzinfo=zone) if dt.tzinfo is None else dt.astimezone(zone)
+
+    for action in actions:
+        match action:
+            case CreateEvent() | BlockTime():
+                action.event.start = localize(action.event.start)
+                action.event.end = localize(action.event.end)
+            case UpdateEvent():
+                if action.new_start is not None:
+                    action.new_start = localize(action.new_start)
+                if action.new_end is not None:
+                    action.new_end = localize(action.new_end)
+            case FindFreeTime() | QuerySchedule():
+                action.window_start = localize(action.window_start)
+                action.window_end = localize(action.window_end)
+            case DeleteEvent():
+                pass
 
 
 def _fallback_reply(actions: list[Action]) -> str:

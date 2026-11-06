@@ -6,7 +6,11 @@ class Settings(BaseSettings):
 
     deepgram_api_key: str = ""
     anthropic_api_key: str = ""
-    intent_model: str = "claude-haiku-4-5-20251001"
+    # Sonnet 5, not Haiku: intent parsing needs real multi-step reasoning
+    # (e.g. dividing a stated total-hours budget across a recurring
+    # pattern) — a prompt gap plus Haiku's smaller-tier ceiling together
+    # caused a real over-scheduling bug. Worth the ~2x cost/latency.
+    intent_model: str = "claude-sonnet-5"
     # Flux TTS voice, "flux-{voice}-{language}". Full voice list: Deepgram docs.
     tts_model: str = "flux-alexis-en"
 

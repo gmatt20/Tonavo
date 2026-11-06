@@ -17,12 +17,31 @@ class NoLinkedGoogleAccount(Exception):
     """Raised when a user has no stored Google refresh token yet."""
 
 
+def _time_zone_name(dt: datetime) -> str | None:
+    """The IANA zone name off an aware datetime, when it has one. A real
+    ZoneInfo carries it on `.key`; a fixed-offset `datetime.timezone` (e.g.
+    after a confirm/undo round-trip through JSON, which can only carry a
+    numeric offset, never a zone name) does not — omit the field rather
+    than guess at one in that case. Google's dateTime offset alone is still
+    enough to place the event correctly; only recurrence expansion loses
+    its DST-correctness without a name here.
+    """
+    return getattr(dt.tzinfo, "key", None)
+
+
 def _event_body(details: EventDetails) -> dict:
     body: dict = {
         "summary": details.title,
         "start": {"dateTime": details.start.isoformat()},
         "end": {"dateTime": details.end.isoformat()},
     }
+    # Google's Events resource requires "timeZone" for a recurring event (it's
+    # what recurrence expansion uses to handle DST transitions across
+    # occurrences correctly) and accepts it as a useful extra otherwise.
+    if zone := _time_zone_name(details.start):
+        body["start"]["timeZone"] = zone
+    if zone := _time_zone_name(details.end):
+        body["end"]["timeZone"] = zone
     if details.recurrence:
         # Google's Event resource takes recurrence as a list of RRULE/EXRULE/
         # RDATE/EXDATE lines, even for a single rule.
@@ -96,8 +115,12 @@ class GoogleCalendarClient:
                 patch_body: dict = {}
                 if action.new_start is not None:
                     patch_body["start"] = {"dateTime": action.new_start.isoformat()}
+                    if zone := _time_zone_name(action.new_start):
+                        patch_body["start"]["timeZone"] = zone
                 if action.new_end is not None:
                     patch_body["end"] = {"dateTime": action.new_end.isoformat()}
+                    if zone := _time_zone_name(action.new_end):
+                        patch_body["end"]["timeZone"] = zone
                 if action.color_id is not None:
                     patch_body["colorId"] = action.color_id
 
