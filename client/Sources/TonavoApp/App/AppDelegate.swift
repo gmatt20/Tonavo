@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = OverlayWindowController()
     private let googleSignIn = GoogleSignInService()
     private let speechOutput = SpeechOutputService()
+    private let eventCache = CalendarEventCache()
     private let appState = AppState()
     private var mainWindow: MainWindowController!
     private let onboarding = OnboardingProgress()
@@ -215,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dismissOverlay()
         accountGeneration = UUID()
         appState.clearAccountData()
+        eventCache.clear()
         // OAuth succeeded even if storing Calendar credentials needs a
         // retry. Keep auth state accurate without claiming calendar access.
         await refreshSignInStatus()
@@ -267,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func finishAccountRemoval() {
         appState.clearAccountData()
+        eventCache.clear()
         signInMenuItem?.title = "Sign in with Google…"
         signInMenuItem?.isEnabled = true
         calendarConnection.reset()
@@ -618,11 +621,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshTodayStrip() {
         let generation = accountGeneration
         let (start, end) = CalendarViewMode.day.window(containing: Date())
+        if let cached = eventCache.cached(start: start, end: end) {
+            appState.todayEvents = cached
+        }
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
             let events = (try? await CalendarAPI.preview(start: start, end: end, accessToken: accessToken)) ?? []
             guard self.accountGeneration == generation else { return }
             self.appState.todayEvents = events
+            self.eventCache.store(events, start: start, end: end)
         }
     }
 
@@ -635,6 +642,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.focusWindowStart = start
         appState.focusWindowEnd = end
         appState.calendarViewMode = mode
+        if let cached = eventCache.cached(start: start, end: end) {
+            appState.previewEvents = cached
+        }
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
             let events = (try? await CalendarAPI.preview(
@@ -642,6 +652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )) ?? []
             guard self.accountGeneration == generation else { return }
             self.appState.previewEvents = events
+            self.eventCache.store(events, start: start, end: end)
         }
     }
 

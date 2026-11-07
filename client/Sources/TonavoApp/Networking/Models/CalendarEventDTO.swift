@@ -6,7 +6,7 @@ import Foundation
 /// `htmlLink` were already arriving in every fetch (Google's own event
 /// resource); they just weren't decoded until the detail popover and Join
 /// button needed them — no server change required.
-struct CalendarEventDTO: Decodable, Identifiable {
+struct CalendarEventDTO: Codable, Identifiable {
     let id: String
     let summary: String?
     let start: CalendarEventTimeDTO
@@ -54,7 +54,7 @@ struct CalendarEventDTO: Decodable, Identifiable {
     }
 }
 
-struct CalendarEventAttendeeDTO: Decodable {
+struct CalendarEventAttendeeDTO: Codable {
     let email: String
     let displayName: String?
     let responseStatus: String?
@@ -67,16 +67,16 @@ struct CalendarEventAttendeeDTO: Decodable {
     var initial: String { String((displayName ?? email).first ?? "?").uppercased() }
 }
 
-struct CalendarConferenceDataDTO: Decodable {
+struct CalendarConferenceDataDTO: Codable {
     let entryPoints: [CalendarConferenceEntryPointDTO]?
 }
 
-struct CalendarConferenceEntryPointDTO: Decodable {
+struct CalendarConferenceEntryPointDTO: Codable {
     let entryPointType: String
     let uri: String
 }
 
-struct CalendarEventTimeDTO: Decodable {
+struct CalendarEventTimeDTO: Codable {
     /// Set for a timed event; `date` is set instead for an all-day one.
     let dateTime: String?
     let date: String?
