@@ -13,18 +13,19 @@ struct AccountSettingsSection: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Account", systemImage: "person.crop.circle")
                 .font(Theme.TypeScale.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
 
             Text(isSignedIn ? "Connected with Google" : "Signed out")
                 .font(Theme.TypeScale.title)
+                .foregroundStyle(Theme.textPrimary)
 
             HStack {
                 Button("View Welcome", action: showWelcome)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
                 Spacer()
                 if isSignedIn {
                     Button("Sign Out", action: signOut)
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                     Button("Delete Account…", role: .destructive, action: confirmDeletion)
                         .buttonStyle(.bordered)
                 }

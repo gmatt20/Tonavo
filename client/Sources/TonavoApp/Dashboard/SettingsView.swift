@@ -1,9 +1,14 @@
 import SwiftUI
 
-/// Tonavo's preferences — presented as a sheet from the Dashboard's gear
-/// icon. Device preferences and account actions share one scroll region.
+/// Tonavo's preferences — the "Settings" sidebar destination. Device
+/// preferences and account actions share one scroll region, same as every
+/// other page in the Dashboard.
 struct SettingsView: View {
     @ObservedObject var appState: AppState
+    /// Called after an action that invalidates staying on this page —
+    /// signing out, deleting the account, or replaying Welcome — so the
+    /// Dashboard can switch back to Calendar instead of leaving Settings
+    /// selected under content that no longer makes sense to show.
     var onDismiss: () -> Void
     var accountActions: AccountSettingsActions
 
@@ -11,37 +16,37 @@ struct SettingsView: View {
     @State private var inputDevices: [AudioInputDevice] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-            HStack {
-                Text("Settings")
-                    .font(Theme.TypeScale.display)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 0)
-                Button("Done", action: onDismiss)
-                    .buttonStyle(.glassProminent)
-                    .disabled(isAccountActionRunning)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                header
+                microphoneSection
+                timeZoneSection
+                speakRepliesSection
+                ShortcutPreferencesView(appState: appState)
+                Rectangle().fill(Theme.border).frame(height: 1)
+                AccountSettingsSection(
+                    isSignedIn: appState.isSignedIn, actions: accountActions,
+                    onDismiss: onDismiss, isRunning: $isAccountActionRunning
+                )
             }
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                    microphoneSection
-                    timeZoneSection
-                    speakRepliesSection
-                    ShortcutPreferencesView(appState: appState)
-                    Divider()
-                    AccountSettingsSection(
-                        isSignedIn: appState.isSignedIn, actions: accountActions,
-                        onDismiss: onDismiss, isRunning: $isAccountActionRunning
-                    )
-                }
-                .padding(.bottom, 4)
-            }
+            .padding(32)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .padding(Theme.Spacing.margin)
-        .frame(width: 520, height: 640)
-        .interactiveDismissDisabled(isAccountActionRunning)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .onAppear { inputDevices = AudioDeviceLister.inputDevices() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("SETTINGS")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(0.8)
+            Text("Make Tonavo yours.")
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.textPrimary)
+        }
     }
 
     // MARK: - Microphone
@@ -69,7 +74,8 @@ struct SettingsView: View {
                 }
             }
             .padding(Theme.Spacing.cardPadding)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
         }
     }
 
@@ -83,7 +89,7 @@ struct SettingsView: View {
                     if let detail {
                         Text(detail)
                             .font(Theme.TypeScale.caption)
-                            .foregroundStyle(Theme.textPrimary.opacity(0.5))
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
                 Spacer(minLength: 0)
@@ -108,7 +114,8 @@ struct SettingsView: View {
             TimeZonePreferencesView(appState: appState)
                 .padding(Theme.Spacing.cardPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
         }
     }
 
@@ -125,13 +132,14 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.textPrimary)
                     Text("Hear Tonavo's replies, not just read them.")
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.textPrimary.opacity(0.5))
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
             .toggleStyle(.switch)
             .padding(Theme.Spacing.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
         }
     }
 
@@ -142,7 +150,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.gold)
             Text(title)
                 .font(Theme.TypeScale.caption.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary.opacity(0.5))
+                .foregroundStyle(Theme.textSecondary)
                 .tracking(0.5)
         }
     }

@@ -29,7 +29,6 @@ struct DashboardView: View {
     var onSubmitTextCommand: (String) -> Void
 
     @State private var section: DashboardSection = .calendar
-    @State private var isShowingSettings = false
     /// Drives the event detail sheet — set by tapping any event chip or
     /// block, on the agenda strip or the grid itself.
     @State private var selectedEvent: CalendarEventDTO?
@@ -38,10 +37,7 @@ struct DashboardView: View {
         Group {
             if appState.isSignedIn {
                 HStack(spacing: 0) {
-                    Sidebar(
-                        selection: $section, voiceShortcut: appState.voiceShortcut,
-                        onSettingsTapped: { isShowingSettings = true }
-                    )
+                    Sidebar(selection: $section, voiceShortcut: appState.voiceShortcut)
                     content
                 }
             } else {
@@ -51,9 +47,6 @@ struct DashboardView: View {
             }
         }
         .frame(minWidth: 760, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
-        .sheet(isPresented: $isShowingSettings) {
-            SettingsView(appState: appState, onDismiss: { isShowingSettings = false }, accountActions: accountActions)
-        }
         .sheet(item: $selectedEvent) { event in
             EventDetailSheet(event: event, onDismiss: { selectedEvent = nil })
         }
@@ -73,6 +66,8 @@ struct DashboardView: View {
                 history: appState.history, onUndoToggle: onUndoToggle,
                 onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
             )
+        case .settings:
+            SettingsView(appState: appState, onDismiss: { section = .calendar }, accountActions: accountActions)
         }
     }
 

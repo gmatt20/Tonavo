@@ -1,16 +1,15 @@
 import SwiftUI
 
-/// Which inline destination the main content area shows. Settings is
-/// deliberately not a case here — it stays a sheet (see `DashboardView`),
-/// so the sidebar's fourth row is a plain button, not a selection.
+/// Which inline destination the main content area shows.
 enum DashboardSection: CaseIterable {
-    case calendar, activity, conversations
+    case calendar, activity, conversations, settings
 
     var label: String {
         switch self {
         case .calendar: "Calendar"
         case .activity: "Activity"
         case .conversations: "Conversations"
+        case .settings: "Settings"
         }
     }
 
@@ -19,6 +18,7 @@ enum DashboardSection: CaseIterable {
         case .calendar: "calendar"
         case .activity: "clock"
         case .conversations: "bubble.left.and.bubble.right"
+        case .settings: "gearshape"
         }
     }
 }
@@ -29,7 +29,6 @@ enum DashboardSection: CaseIterable {
 struct Sidebar: View {
     @Binding var selection: DashboardSection
     var voiceShortcut: VoiceShortcut
-    var onSettingsTapped: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -53,7 +52,6 @@ struct Sidebar: View {
                         selection = section
                     }
                 }
-                SidebarRow(label: "Settings", symbolName: "gearshape", isSelected: false, action: onSettingsTapped)
             }
             .padding(.horizontal, 12)
 
@@ -128,7 +126,7 @@ private struct SidebarRow: View {
 }
 
 #Preview {
-    Sidebar(selection: .constant(.calendar), voiceShortcut: .rightOption, onSettingsTapped: {})
+    Sidebar(selection: .constant(.calendar), voiceShortcut: .rightOption)
         .frame(height: 600)
         .background(Theme.background)
 }
