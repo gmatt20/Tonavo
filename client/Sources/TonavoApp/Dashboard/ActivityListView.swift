@@ -1,10 +1,32 @@
 import SwiftUI
 
-/// The full journal of what Tonavo has done — promoted out of the old
-/// single-column Dashboard into its own sidebar destination. Shared by both
-/// "Activity" and "Conversations" for now: the underlying data (transcript +
-/// outcome) is the same either way, and there's no real distinction between
-/// the two yet worth building separate views for.
+/// What kind of change one entry represents, derived from the *inverse* of
+/// its undo payload — an undo's own type tells you exactly what the forward
+/// action was (see server/app/calendar/google_calendar.py's apply()):
+/// undoing a create is always `delete_event`, undoing an update is
+/// `update_event`, undoing a delete is `restore_event`. An error always
+/// wins regardless of undo state; an empty undo with no error means a
+/// read-only answer (query_schedule, find_free_time, anything with nothing
+/// to undo). This is what makes Activity read as a change ledger rather
+/// than a second copy of Conversations' chat log — it leads with *what
+/// happened*, not with the user's own words.
+func changeKind(for entry: HistoryEntry) -> (label: String, symbolName: String) {
+    if entry.isError { return ("Failed", "exclamationmark.triangle") }
+    guard let firstUndo = entry.undo.first, case .string(let undoType)? = firstUndo["type"] else {
+        return ("Answered", "checkmark")
+    }
+    switch undoType {
+    case "delete_event": return ("Created", "plus")
+    case "update_event": return ("Moved", "arrow.right")
+    case "restore_event": return ("Deleted", "trash")
+    default: return ("Changed", "pencil")
+    }
+}
+
+/// The full ledger of what's actually changed on the calendar — distinct
+/// from "Conversations" (the narrative, chat-bubble replay of what was
+/// said): this page leads with the outcome type and summary, with the
+/// user's own transcript present only as de-emphasized context.
 struct ActivityListView: View {
     let history: [HistoryEntry]
     var onUndoToggle: (UUID) -> Void
@@ -62,7 +84,7 @@ struct ActivityListView: View {
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .tracking(0.8)
-                Text("Your voice, made visible")
+                Text("What's actually changed")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
             }
@@ -122,22 +144,38 @@ private struct HistoryRow: View {
     var onUndoToggle: (UUID) -> Void
     var onDelete: (UUID) -> Void
 
+    private var kind: (label: String, symbolName: String) { changeKind(for: entry) }
+    /// "Created", or "Created +2 more" for a bulk command that touched
+    /// several events (e.g. "cancel all my standups today" — one action,
+    /// and one undo payload, per matching event).
+    private var kindLabel: String {
+        entry.undo.count > 1 ? "\(kind.label) +\(entry.undo.count - 1) more" : kind.label
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            if entry.isError {
-                Circle()
-                    .fill(Color.red.opacity(0.8))
-                    .frame(width: 6, height: 6)
-                    .padding(.top, 6)
-            }
+            Image(systemName: kind.symbolName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(entry.isError ? Color.red : Theme.brand)
+                .frame(width: 30, height: 30)
+                .background(
+                    entry.isError ? Color.red.opacity(0.1) : Theme.selected, in: RoundedRectangle(cornerRadius: 8)
+                )
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.transcript)
-                    .font(Theme.TypeScale.body)
-                    .foregroundStyle(Theme.textPrimary)
+                Text(kindLabel.uppercased())
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(entry.isError ? Color.red : Theme.textSecondary)
+                    .tracking(0.4)
                 Text(entry.summary)
-                    .font(Theme.TypeScale.caption)
-                    .foregroundStyle(entry.isError ? Color.red.opacity(0.8) : Theme.textSecondary)
+                    .font(Theme.TypeScale.body)
+                    .foregroundStyle(entry.isError ? Color.red.opacity(0.9) : Theme.textPrimary)
+                // De-emphasized context, not the headline — Conversations is
+                // where the user's own words lead.
+                Text("“\(entry.transcript)”")
+                    .font(.system(size: 11, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: 0)
@@ -155,7 +193,7 @@ private struct HistoryRow: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Delete this conversation")
+                    .accessibilityLabel("Delete this entry")
                 }
 
                 if !entry.undo.isEmpty {
