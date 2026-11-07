@@ -18,13 +18,13 @@ struct AgendaStrip: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("TODAY")
                 .font(Theme.TypeScale.caption.weight(.semibold))
-                .foregroundStyle(Theme.ink.opacity(0.4))
+                .foregroundStyle(Theme.textPrimary.opacity(0.4))
                 .tracking(0.5)
 
             if sortedEvents.isEmpty {
                 Text("Nothing on today.")
                     .font(Theme.TypeScale.caption)
-                    .foregroundStyle(Theme.ink.opacity(0.45))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.45))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -66,11 +66,11 @@ private struct AgendaChip: View {
                 }
                 Text(timeLabel)
                     .font(.system(size: 8, weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.ink.opacity(0.5))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.5))
             }
             Text(event.summary ?? "Untitled")
                 .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 8)

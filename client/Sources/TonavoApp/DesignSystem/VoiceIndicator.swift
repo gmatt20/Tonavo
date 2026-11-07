@@ -65,11 +65,11 @@ struct VoiceIndicator: View {
 
     private var tint: Color {
         switch state {
-        case .idle: Theme.ink.opacity(0.45)
+        case .idle: Theme.textPrimary.opacity(0.45)
         case .connecting, .working: Theme.gold.opacity(0.85)
         case .listening: Theme.gold
         case .result(_, _): Theme.gold
-        case .error: Theme.ink.opacity(0.6)
+        case .error: Theme.textPrimary.opacity(0.6)
         }
     }
 }

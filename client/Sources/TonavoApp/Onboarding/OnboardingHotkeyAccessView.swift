@@ -19,7 +19,7 @@ struct OnboardingHotkeyAccessView: View {
                 Label("Shortcut access is on.", systemImage: "checkmark.circle.fill")
                 Button("Continue", action: continueSetup)
                     .buttonStyle(.glassProminent)
-                    .tint(Theme.jade)
+                    .tint(Theme.brand)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             } else {
@@ -27,7 +27,7 @@ struct OnboardingHotkeyAccessView: View {
                     .font(Theme.TypeScale.body)
                 Button("Allow shortcut access", action: permissions.requestHotkey)
                     .buttonStyle(.glassProminent)
-                    .tint(Theme.jade)
+                    .tint(Theme.brand)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                 Button("Open Input Monitoring Settings", action: permissions.openHotkeySettings)

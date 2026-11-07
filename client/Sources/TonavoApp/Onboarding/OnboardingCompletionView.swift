@@ -21,7 +21,7 @@ struct OnboardingCompletionView: View {
                     .foregroundStyle(.secondary)
                 Button("Start my day", action: onFinish)
                     .buttonStyle(.glassProminent)
-                    .tint(Theme.jade)
+                    .tint(Theme.brand)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             }
@@ -31,7 +31,7 @@ struct OnboardingCompletionView: View {
             .padding(.vertical, 64)
             .frame(maxWidth: .infinity)
         }
-        .foregroundStyle(Theme.ink)
+        .foregroundStyle(Theme.textPrimary)
         .background(Theme.surface)
     }
 }

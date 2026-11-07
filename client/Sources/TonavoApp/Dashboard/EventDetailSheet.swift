@@ -20,16 +20,16 @@ struct EventDetailSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.summary ?? "Untitled")
                         .font(Theme.TypeScale.title)
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(Theme.textPrimary)
                     Text(timeRangeLabel)
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.55))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.55))
                 }
                 Spacer(minLength: 12)
                 Button { onDismiss() } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 18))
-                        .foregroundStyle(Theme.ink.opacity(0.3))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.3))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -53,7 +53,7 @@ struct EventDetailSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("ATTENDEES")
                         .font(Theme.TypeScale.caption.weight(.semibold))
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.4))
                         .tracking(0.5)
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(attendees, id: \.email) { attendee in
@@ -67,11 +67,11 @@ struct EventDetailSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DETAILS")
                         .font(Theme.TypeScale.caption.weight(.semibold))
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.4))
                         .tracking(0.5)
                     Text(description)
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.7))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.7))
                         .lineLimit(6)
                 }
             }
@@ -105,11 +105,11 @@ struct EventDetailSheet: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 12))
-                .foregroundStyle(Theme.ink.opacity(0.4))
+                .foregroundStyle(Theme.textPrimary.opacity(0.4))
                 .frame(width: 16)
             Text(text)
                 .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.ink.opacity(0.7))
+                .foregroundStyle(Theme.textPrimary.opacity(0.7))
         }
     }
 }
@@ -121,16 +121,16 @@ private struct AttendeeRow: View {
         HStack(spacing: 8) {
             Text(attendee.initial)
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(Theme.ivory)
+                .foregroundStyle(Theme.brand)
                 .frame(width: 20, height: 20)
                 .background(Theme.gold, in: Circle())
             Text(attendee.name)
                 .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.ink.opacity(0.75))
+                .foregroundStyle(Theme.textPrimary.opacity(0.75))
             if attendee.organizer == true {
                 Text("Organizer")
                     .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.ink.opacity(0.4))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.4))
             }
             Spacer(minLength: 0)
             if let status = attendee.responseStatus {
@@ -148,7 +148,7 @@ private struct ResponseStatusDot: View {
         case "accepted": .green
         case "declined": .red
         case "tentative": Theme.gold
-        default: Theme.ink.opacity(0.2)
+        default: Theme.textPrimary.opacity(0.2)
         }
     }
 

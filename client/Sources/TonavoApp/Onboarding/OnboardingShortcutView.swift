@@ -18,7 +18,7 @@ struct OnboardingShortcutView: View {
                 .foregroundStyle(.secondary)
             Button("Continue", action: onContinue)
                 .buttonStyle(.glassProminent)
-                .tint(Theme.jade)
+                .tint(Theme.brand)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(appState.isRecordingShortcut)

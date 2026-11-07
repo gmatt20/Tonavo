@@ -49,7 +49,7 @@ struct OnboardingFirstConversationView: View {
             }
             Button("Continue", action: finishConversation)
                 .buttonStyle(.glassProminent)
-                .tint(Theme.jade)
+                .tint(Theme.brand)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!conversation.canComplete)

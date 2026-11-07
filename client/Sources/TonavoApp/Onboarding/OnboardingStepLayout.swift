@@ -39,7 +39,7 @@ struct OnboardingStepLayout<Content: View>: View {
             .padding(.vertical, 32)
             .frame(maxWidth: .infinity)
         }
-        .foregroundStyle(Theme.ink)
+        .foregroundStyle(Theme.textPrimary)
         .background(Theme.surface)
     }
 }

@@ -21,7 +21,7 @@ struct OnboardingAccountView: View {
                 ProgressView("Connecting with Google…")
             case .connected:
                 Label("Your calendar is connected.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.textPrimary)
             case .signedOut:
                 Text("Choose the Google account you use for your calendar.")
                     .foregroundStyle(.secondary)
@@ -39,13 +39,13 @@ struct OnboardingAccountView: View {
             if connection.state == .connected {
                 Button("Continue", action: onContinue)
                     .buttonStyle(.glassProminent)
-                    .tint(Theme.jade)
+                    .tint(Theme.brand)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             } else {
                 Button("Connect with Google", action: signIn)
                     .buttonStyle(.glassProminent)
-                    .tint(Theme.jade)
+                    .tint(Theme.brand)
                     .controlSize(.large)
                     .disabled(connection.state.isBusy)
                     .keyboardShortcut(.defaultAction)

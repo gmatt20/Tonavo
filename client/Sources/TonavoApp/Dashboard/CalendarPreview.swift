@@ -76,10 +76,10 @@ private struct TimelineGridlines: View {
                 HStack(alignment: .top, spacing: 6) {
                     Text(hourLabel(hour))
                         .font(.system(size: 9, design: .rounded))
-                        .foregroundStyle(Theme.ink.opacity(0.35))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.35))
                         .frame(width: Self.labelWidth, alignment: .trailing)
                     Rectangle()
-                        .fill(Theme.ink.opacity(0.08))
+                        .fill(Theme.textPrimary.opacity(0.08))
                         .frame(height: 1)
                 }
                 .frame(height: hourHeight, alignment: .top)
@@ -103,11 +103,11 @@ private struct TimelineEventBlock: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(event.summary ?? "Untitled")
                 .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
             Text(event.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
                 .font(.system(size: 8, design: .rounded))
-                .foregroundStyle(Theme.ink.opacity(0.55))
+                .foregroundStyle(Theme.textPrimary.opacity(0.55))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
@@ -133,7 +133,7 @@ private struct TimelineHighlightBlock: View {
                 .foregroundStyle(Theme.gold)
             Text(slot.start.formatted(date: .omitted, time: .shortened))
                 .font(.system(size: 8, design: .rounded))
-                .foregroundStyle(Theme.ink.opacity(0.55))
+                .foregroundStyle(Theme.textPrimary.opacity(0.55))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
@@ -154,7 +154,7 @@ private struct AllDayChip: View {
     var body: some View {
         Text(event.summary ?? "Untitled")
             .font(.system(size: 10, weight: .medium, design: .rounded))
-            .foregroundStyle(Theme.ink)
+            .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -248,10 +248,10 @@ struct CalendarWeekTimeline: View {
                     VStack(spacing: 1) {
                         Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Theme.ink.opacity(0.5))
+                            .foregroundStyle(Theme.textPrimary.opacity(0.5))
                         Text(day.date.formatted(.dateTime.day()))
                             .font(Theme.TypeScale.body.weight(.semibold))
-                            .foregroundStyle(day.isToday ? Theme.gold : Theme.ink)
+                            .foregroundStyle(day.isToday ? Theme.gold : Theme.textPrimary)
                     }
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
@@ -324,7 +324,7 @@ struct CalendarMonthGrid: View {
                 ForEach(weekdaySymbols, id: \.self) { symbol in
                     Text(symbol)
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.4))
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -405,14 +405,14 @@ private struct MonthCell: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(date.formatted(.dateTime.day()))
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(isToday ? Theme.ivory : Theme.ink.opacity(isCurrentMonth ? 0.8 : 0.25))
+                .foregroundStyle(isToday ? Theme.brand : Theme.textPrimary.opacity(isCurrentMonth ? 0.8 : 0.25))
                 .frame(width: 16, height: 16)
                 .background(isToday ? Theme.gold : Color.clear, in: Circle())
 
             ForEach(events.prefix(maxVisible)) { event in
                 Text(event.summary ?? "Untitled")
                     .font(.system(size: 8, design: .rounded))
-                    .foregroundStyle(Theme.ink.opacity(isCurrentMonth ? 0.75 : 0.3))
+                    .foregroundStyle(Theme.textPrimary.opacity(isCurrentMonth ? 0.75 : 0.3))
                     .lineLimit(1)
                     .padding(.horizontal, 3)
                     .padding(.vertical, 1)
@@ -426,7 +426,7 @@ private struct MonthCell: View {
             if events.count > maxVisible {
                 Text("+\(events.count - maxVisible)")
                     .font(.system(size: 8, design: .rounded))
-                    .foregroundStyle(Theme.ink.opacity(0.35))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.35))
             }
         }
         .padding(4)
@@ -470,7 +470,7 @@ private struct MiniMonth: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(monthStart.formatted(.dateTime.month(.wide)))
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(Theme.ink.opacity(0.7))
+                .foregroundStyle(Theme.textPrimary.opacity(0.7))
 
             LazyVGrid(columns: columns, spacing: 3) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
@@ -484,7 +484,7 @@ private struct MiniMonth: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.ink.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.textPrimary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
     }
 
     /// One grid cell per day of the month, padded with `nil`s so day 1
@@ -515,7 +515,7 @@ private struct DayDot: View {
     var body: some View {
         Text(date.formatted(.dateTime.day()))
             .font(.system(size: 7, design: .rounded))
-            .foregroundStyle(isToday ? Theme.ivory : Theme.ink.opacity(0.55))
+            .foregroundStyle(isToday ? Theme.brand : Theme.textPrimary.opacity(0.55))
             .frame(width: 14, height: 14)
             .background(isToday ? Theme.gold : Color.clear, in: Circle())
             .overlay(alignment: .bottom) {

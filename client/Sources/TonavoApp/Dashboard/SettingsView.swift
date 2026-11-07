@@ -15,7 +15,7 @@ struct SettingsView: View {
             HStack {
                 Text("Settings")
                     .font(Theme.TypeScale.display)
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
                 Button("Done", action: onDismiss)
                     .buttonStyle(.glassProminent)
@@ -79,11 +79,11 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
                         .font(Theme.TypeScale.body)
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(Theme.textPrimary)
                     if let detail {
                         Text(detail)
                             .font(Theme.TypeScale.caption)
-                            .foregroundStyle(Theme.ink.opacity(0.5))
+                            .foregroundStyle(Theme.textPrimary.opacity(0.5))
                     }
                 }
                 Spacer(minLength: 0)
@@ -122,10 +122,10 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Speak responses aloud")
                         .font(Theme.TypeScale.body)
-                        .foregroundStyle(Theme.ink)
+                        .foregroundStyle(Theme.textPrimary)
                     Text("Hear Tonavo's replies, not just read them.")
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.5))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.5))
                 }
             }
             .toggleStyle(.switch)
@@ -142,7 +142,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.gold)
             Text(title)
                 .font(Theme.TypeScale.caption.weight(.semibold))
-                .foregroundStyle(Theme.ink.opacity(0.5))
+                .foregroundStyle(Theme.textPrimary.opacity(0.5))
                 .tracking(0.5)
         }
     }

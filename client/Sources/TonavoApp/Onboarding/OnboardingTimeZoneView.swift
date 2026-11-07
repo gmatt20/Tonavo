@@ -17,7 +17,7 @@ struct OnboardingTimeZoneView: View {
                 .foregroundStyle(.secondary)
             Button("Continue", action: onContinue)
                 .buttonStyle(.glassProminent)
-                .tint(Theme.jade)
+                .tint(Theme.brand)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
         }

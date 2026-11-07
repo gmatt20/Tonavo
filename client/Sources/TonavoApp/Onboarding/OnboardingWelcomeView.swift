@@ -34,7 +34,7 @@ struct OnboardingWelcomeView: View {
                 VStack(spacing: 16) {
                     Button("Get started", action: onContinue)
                         .buttonStyle(.glassProminent)
-                        .tint(Theme.jade)
+                        .tint(Theme.brand)
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                     Text("Your time is precious. Your voice gives it direction.")
@@ -48,7 +48,7 @@ struct OnboardingWelcomeView: View {
             .padding(.vertical, 48)
             .frame(maxWidth: .infinity)
         }
-        .foregroundStyle(Theme.ink)
+        .foregroundStyle(Theme.textPrimary)
         .background(Theme.surface)
     }
 }

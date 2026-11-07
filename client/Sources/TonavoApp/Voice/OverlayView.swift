@@ -35,14 +35,14 @@ struct OverlayView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
                     .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1...5)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !model.transcript.isEmpty {
                     Text(model.transcript)
                         .font(.system(size: 13, design: .rounded))
-                        .foregroundStyle(Theme.ink.opacity(0.65))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.65))
                         .lineLimit(2)
                         .transition(.opacity)
                 }
@@ -79,9 +79,9 @@ struct OverlayView: View {
         Button(action: onDismiss) {
             Image(systemName: "xmark")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.ink.opacity(0.55))
+                .foregroundStyle(Theme.textPrimary.opacity(0.55))
                 .frame(width: 22, height: 22)
-                .background(Theme.ink.opacity(0.06), in: Circle())
+                .background(Theme.textPrimary.opacity(0.06), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Dismiss")

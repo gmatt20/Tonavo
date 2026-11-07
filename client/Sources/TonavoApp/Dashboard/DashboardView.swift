@@ -89,10 +89,10 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tonavo")
                     .font(Theme.TypeScale.display)
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.textPrimary)
                 Text("The soul of your day, spoken aloud.")
                     .font(Theme.TypeScale.subtitle)
-                    .foregroundStyle(Theme.ink.opacity(0.55))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.55))
             }
 
             Spacer(minLength: 0)
@@ -101,11 +101,11 @@ struct DashboardView: View {
                 Button { isShowingSettings = true } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 16))
-                        .foregroundStyle(Theme.ink.opacity(0.5))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.5))
                         .frame(width: 34, height: 34)
                 }
                 .buttonStyle(.plain)
-                .background(Theme.ink.opacity(0.06), in: Circle())
+                .background(Theme.textPrimary.opacity(0.06), in: Circle())
                 .accessibilityLabel("Settings")
             }
         }
@@ -120,7 +120,7 @@ struct DashboardView: View {
         HStack(spacing: 10) {
             Image(systemName: "character.cursor.ibeam")
                 .font(.system(size: 13))
-                .foregroundStyle(Theme.ink.opacity(0.35))
+                .foregroundStyle(Theme.textPrimary.opacity(0.35))
             TextField("Tell Tonavo what you need…", text: $textCommand)
                 .textFieldStyle(.plain)
                 .font(Theme.TypeScale.body)
@@ -152,12 +152,12 @@ struct DashboardView: View {
                 .foregroundStyle(Theme.gold)
             Text("Connect your calendar")
                 .font(Theme.TypeScale.title)
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(Theme.textPrimary)
             Text(
                 "Stop playing calendar Tetris. Connect Google Calendar, then just tell Tonavo what you need."
             )
             .font(Theme.TypeScale.body)
-            .foregroundStyle(Theme.ink.opacity(0.6))
+            .foregroundStyle(Theme.textPrimary.opacity(0.6))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 360)
@@ -191,7 +191,7 @@ struct DashboardView: View {
             if appState.calendarViewMode == .day, appState.previewEvents.isEmpty {
                 Text("Nothing scheduled.")
                     .font(Theme.TypeScale.caption)
-                    .foregroundStyle(Theme.ink.opacity(0.45))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.45))
                     .padding(.vertical, 4)
             } else {
                 switch appState.calendarViewMode {
@@ -221,7 +221,7 @@ struct DashboardView: View {
         HStack(spacing: 10) {
             Text(focusWindowLabel)
                 .font(Theme.TypeScale.title)
-                .foregroundStyle(Theme.ink.opacity(0.7))
+                .foregroundStyle(Theme.textPrimary.opacity(0.7))
 
             Spacer(minLength: 0)
 
@@ -238,7 +238,7 @@ struct DashboardView: View {
                 .accessibilityLabel("Next \(appState.calendarViewMode.label.lowercased())")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Theme.ink.opacity(0.6))
+            .foregroundStyle(Theme.textPrimary.opacity(0.6))
 
             Picker("", selection: Binding(get: { appState.calendarViewMode }, set: onCalendarModeChange)) {
                 ForEach(CalendarViewMode.allCases, id: \.self) { mode in
@@ -255,7 +255,7 @@ struct DashboardView: View {
                 Image(systemName: "arrow.up.forward.square")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Theme.ink.opacity(0.5))
+            .foregroundStyle(Theme.textPrimary.opacity(0.5))
             .accessibilityLabel("Open this \(appState.calendarViewMode.label.lowercased()) in Google Calendar")
         }
     }
@@ -337,13 +337,13 @@ struct DashboardView: View {
             HStack(spacing: 8) {
                 Text("Recent conversations")
                     .font(Theme.TypeScale.title)
-                    .foregroundStyle(Theme.ink.opacity(0.7))
+                    .foregroundStyle(Theme.textPrimary.opacity(0.7))
                 Spacer(minLength: 0)
                 if !appState.history.isEmpty {
                     Button("Clear") { isShowingClearConfirmation = true }
                         .buttonStyle(.plain)
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.4))
                 }
                 signedInStatus
             }
@@ -356,7 +356,7 @@ struct DashboardView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(group.label.uppercased())
                                 .font(Theme.TypeScale.caption.weight(.semibold))
-                                .foregroundStyle(Theme.ink.opacity(0.4))
+                                .foregroundStyle(Theme.textPrimary.opacity(0.4))
                                 .tracking(0.5)
 
                             LazyVStack(spacing: 10) {
@@ -389,7 +389,7 @@ struct DashboardView: View {
             Text("Connected")
                 .font(Theme.TypeScale.caption)
         }
-        .foregroundStyle(Theme.ink.opacity(0.4))
+        .foregroundStyle(Theme.textPrimary.opacity(0.4))
     }
 
     /// Groups history into day sections ("Today", "Yesterday", then a date)
@@ -422,10 +422,10 @@ struct DashboardView: View {
                 .foregroundStyle(Theme.gold.opacity(0.7))
             Text("Nothing here yet")
                 .font(Theme.TypeScale.body.weight(.medium))
-                .foregroundStyle(Theme.ink.opacity(0.75))
+                .foregroundStyle(Theme.textPrimary.opacity(0.75))
             Text("Double-press Right Option anywhere and just tell Tonavo what you need.")
                 .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.ink.opacity(0.45))
+                .foregroundStyle(Theme.textPrimary.opacity(0.45))
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -467,11 +467,11 @@ private struct HistoryRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.transcript)
                     .font(Theme.TypeScale.body)
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.textPrimary)
                 Text(entry.summary)
                     .font(Theme.TypeScale.caption)
                     .foregroundStyle(
-                        entry.isError ? Color.red.opacity(0.8) : Theme.ink.opacity(0.55))
+                        entry.isError ? Color.red.opacity(0.8) : Theme.textPrimary.opacity(0.55))
             }
 
             Spacer(minLength: 0)
@@ -480,13 +480,13 @@ private struct HistoryRow: View {
                 HStack(spacing: 6) {
                     Text(entry.timestamp, style: .relative)
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(Theme.ink.opacity(0.4))
+                        .foregroundStyle(Theme.textPrimary.opacity(0.4))
                     Button {
                         onDelete(entry.id)
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 10))
-                            .foregroundStyle(Theme.ink.opacity(0.3))
+                            .foregroundStyle(Theme.textPrimary.opacity(0.3))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Delete this conversation")
