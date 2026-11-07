@@ -26,10 +26,17 @@ struct HistoryEntry: Identifiable {
     /// confirmation, or one that couldn't be persisted server-side).
     var undo: [[String: JSONValue]] = []
     var undoDirection: UndoDirection = .undo
+    /// Groups this entry with the rest of its widget session — see
+    /// `AppDelegate`'s `conversation` (`WidgetConversation.id`) and
+    /// db/history_entries.sql. Nil for anything outside an active
+    /// conversation, or persisted before this field existed — each nil
+    /// entry renders as its own single-turn thread rather than being
+    /// lumped together with every other nil entry.
+    var conversationID: UUID?
 
     init(
         id: UUID = UUID(), timestamp: Date = Date(), transcript: String, summary: String, isError: Bool,
-        undo: [[String: JSONValue]] = [], undoDirection: UndoDirection = .undo
+        undo: [[String: JSONValue]] = [], undoDirection: UndoDirection = .undo, conversationID: UUID? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -38,6 +45,7 @@ struct HistoryEntry: Identifiable {
         self.isError = isError
         self.undo = undo
         self.undoDirection = undoDirection
+        self.conversationID = conversationID
     }
 
     init(dto: HistoryEntryDTO) {
@@ -48,7 +56,8 @@ struct HistoryEntry: Identifiable {
             summary: dto.summary,
             isError: dto.isError,
             undo: dto.undo,
-            undoDirection: UndoDirection(rawValue: dto.undoDirection) ?? .undo
+            undoDirection: UndoDirection(rawValue: dto.undoDirection) ?? .undo,
+            conversationID: dto.conversationID.flatMap(UUID.init(uuidString:))
         )
     }
 }

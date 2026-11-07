@@ -58,7 +58,39 @@ def test_create_entry_inserts_scoped_to_the_caller(mock_verify, mock_insert):
     assert response.status_code == 200
     assert response.json()["id"] == "entry_1"
     mock_insert.assert_called_once_with(
-        "user_1", "Move my 3pm to Thursday", "Done.", False, [{"type": "update_event", "event_id": "evt_1"}]
+        "user_1", "Move my 3pm to Thursday", "Done.", False, [{"type": "update_event", "event_id": "evt_1"}], None
+    )
+
+
+@patch("app.routes.history.store.insert_entry", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_create_entry_passes_through_the_conversation_id_when_given(mock_verify, mock_insert):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_insert.return_value = {
+        "id": "entry_1",
+        "created_at": "2026-11-01T00:00:00Z",
+        "transcript": "Move my 3pm to Thursday",
+        "summary": "Done.",
+        "is_error": False,
+        "undo": [],
+        "undo_direction": "undo",
+        "conversation_id": "11111111-1111-1111-1111-111111111111",
+    }
+
+    response = client.post(
+        "/history",
+        json={
+            "transcript": "Move my 3pm to Thursday",
+            "summary": "Done.",
+            "conversation_id": "11111111-1111-1111-1111-111111111111",
+        },
+        headers=_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["conversation_id"] == "11111111-1111-1111-1111-111111111111"
+    mock_insert.assert_called_once_with(
+        "user_1", "Move my 3pm to Thursday", "Done.", False, [], "11111111-1111-1111-1111-111111111111"
     )
 
 

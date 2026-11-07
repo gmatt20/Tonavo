@@ -63,6 +63,35 @@ async def test_insert_entry_with_no_undo_stores_null(mock_get_client):
 
 
 @patch("app.history.store.get_supabase_client", new_callable=AsyncMock)
+async def test_insert_entry_stores_the_conversation_id_when_given(mock_get_client):
+    client = _mock_client()
+    client.table.return_value.insert.return_value.execute.return_value.data = [
+        _row(conversation_id="11111111-1111-1111-1111-111111111111")
+    ]
+    mock_get_client.return_value = client
+
+    result = await store.insert_entry(
+        "user_1", "Move my 3pm to Thursday", "Done.", False, [], "11111111-1111-1111-1111-111111111111"
+    )
+
+    inserted = client.table.return_value.insert.call_args[0][0]
+    assert inserted["conversation_id"] == "11111111-1111-1111-1111-111111111111"
+    assert result["conversation_id"] == "11111111-1111-1111-1111-111111111111"
+
+
+@patch("app.history.store.get_supabase_client", new_callable=AsyncMock)
+async def test_insert_entry_omits_conversation_id_by_default(mock_get_client):
+    client = _mock_client()
+    client.table.return_value.insert.return_value.execute.return_value.data = [_row()]
+    mock_get_client.return_value = client
+
+    await store.insert_entry("user_1", "What's today?", "Nothing scheduled.", False, [])
+
+    inserted = client.table.return_value.insert.call_args[0][0]
+    assert inserted["conversation_id"] is None
+
+
+@patch("app.history.store.get_supabase_client", new_callable=AsyncMock)
 async def test_list_entries_decrypts_every_row_scoped_to_the_user(mock_get_client):
     client = _mock_client()
     chain = client.table.return_value.select.return_value.eq.return_value.order.return_value.limit

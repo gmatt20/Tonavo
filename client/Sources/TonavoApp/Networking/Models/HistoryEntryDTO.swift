@@ -11,12 +11,17 @@ struct HistoryEntryDTO: Decodable {
     let isError: Bool
     let undo: [[String: JSONValue]]
     let undoDirection: String
+    /// Groups this entry with the rest of its widget session — see
+    /// db/history_entries.sql. Absent on anything persisted before this
+    /// field existed, or outside any active conversation.
+    let conversationID: String?
 
     enum CodingKeys: String, CodingKey {
         case id, transcript, summary, undo
         case createdAt = "created_at"
         case isError = "is_error"
         case undoDirection = "undo_direction"
+        case conversationID = "conversation_id"
     }
 
     init(from decoder: Decoder) throws {
@@ -27,6 +32,7 @@ struct HistoryEntryDTO: Decodable {
         isError = try container.decode(Bool.self, forKey: .isError)
         undo = try container.decode([[String: JSONValue]].self, forKey: .undo)
         undoDirection = try container.decode(String.self, forKey: .undoDirection)
+        conversationID = try container.decodeIfPresent(String.self, forKey: .conversationID)
 
         let raw = try container.decode(String.self, forKey: .createdAt)
         createdAt = Self.parseDate(raw) ?? Date()

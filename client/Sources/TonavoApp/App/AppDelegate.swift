@@ -548,13 +548,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let generation = accountGeneration
         guard let accessToken = await googleSignIn.currentAccessTokenIfSignedIn() else {
             guard accountGeneration == generation else { return }
-            appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
+            appState.history.insert(
+                HistoryEntry(transcript: transcript, summary: summary, isError: isError, conversationID: targetConversationID),
+                at: 0
+            )
             return
         }
         guard accountGeneration == generation else { return }
         do {
             let dto = try await HistoryAPI.create(
-                transcript: transcript, summary: summary, isError: isError, undo: undo, accessToken: accessToken
+                transcript: transcript, summary: summary, isError: isError, undo: undo,
+                conversationID: targetConversationID, accessToken: accessToken
             )
             guard accountGeneration == generation else { return }
             let entry = HistoryEntry(dto: dto)
@@ -564,7 +568,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } catch {
             guard accountGeneration == generation else { return }
-            appState.history.insert(HistoryEntry(transcript: transcript, summary: summary, isError: isError), at: 0)
+            appState.history.insert(
+                HistoryEntry(transcript: transcript, summary: summary, isError: isError, conversationID: targetConversationID),
+                at: 0
+            )
         }
     }
 

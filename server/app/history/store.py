@@ -23,10 +23,14 @@ def _decode_row(row: dict) -> dict:
         "is_error": row["is_error"],
         "undo": json.loads(decrypt(row["undo_encrypted"])) if row["undo_encrypted"] else [],
         "undo_direction": row["undo_direction"],
+        "conversation_id": row.get("conversation_id"),
     }
 
 
-async def insert_entry(user_id: str, transcript: str, summary: str, is_error: bool, undo: list[dict]) -> dict:
+async def insert_entry(
+    user_id: str, transcript: str, summary: str, is_error: bool, undo: list[dict],
+    conversation_id: str | None = None,
+) -> dict:
     client = await get_supabase_client()
     result = (
         await client.table(_TABLE)
@@ -37,6 +41,7 @@ async def insert_entry(user_id: str, transcript: str, summary: str, is_error: bo
                 "summary_encrypted": encrypt(summary),
                 "undo_encrypted": encrypt(json.dumps(undo)) if undo else None,
                 "is_error": is_error,
+                "conversation_id": conversation_id,
             }
         )
         .execute()

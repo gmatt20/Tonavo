@@ -19,8 +19,18 @@ create table if not exists public.history_entries (
   summary_encrypted text not null,
   undo_encrypted text,
   is_error boolean not null default false,
-  undo_direction text not null default 'undo' check (undo_direction in ('undo', 'redo'))
+  undo_direction text not null default 'undo' check (undo_direction in ('undo', 'redo')),
+  -- Groups entries from the same widget session (AppState's WidgetConversation.id)
+  -- so the Dashboard's Conversations page can show a back-and-forth thread
+  -- instead of one row per command. Not a foreign key — it's a client-side
+  -- UUID with no row of its own, just a shared tag. Null on anything
+  -- persisted before this column existed; those render as their own
+  -- single-turn thread rather than being lumped together.
+  conversation_id uuid
 );
+
+-- Idempotent for a table created before this column existed.
+alter table public.history_entries add column if not exists conversation_id uuid;
 
 create index if not exists history_entries_user_id_created_at_idx
   on public.history_entries (user_id, created_at desc);

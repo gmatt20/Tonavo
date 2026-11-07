@@ -15,10 +15,12 @@ enum HistoryAPI {
         let summary: String
         let isError: Bool
         let undo: [[String: JSONValue]]
+        let conversationID: String?
 
         enum CodingKeys: String, CodingKey {
             case transcript, summary, undo
             case isError = "is_error"
+            case conversationID = "conversation_id"
         }
     }
 
@@ -51,14 +53,18 @@ enum HistoryAPI {
     /// called once the full picture (reply, applied/failed status, any
     /// undo payloads) is known, not per individual calendar operation.
     static func create(
-        transcript: String, summary: String, isError: Bool, undo: [[String: JSONValue]], accessToken: String
+        transcript: String, summary: String, isError: Bool, undo: [[String: JSONValue]],
+        conversationID: UUID? = nil, accessToken: String
     ) async throws -> HistoryEntryDTO {
         var request = URLRequest(url: ServerConfig.httpBaseURL.appendingPathComponent("history"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(
-            CreatePayload(transcript: transcript, summary: summary, isError: isError, undo: undo)
+            CreatePayload(
+                transcript: transcript, summary: summary, isError: isError, undo: undo,
+                conversationID: conversationID?.uuidString
+            )
         )
 
         let (data, response) = try await URLSession.shared.data(for: request)

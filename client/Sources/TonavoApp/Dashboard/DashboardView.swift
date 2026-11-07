@@ -61,10 +61,14 @@ struct DashboardView: View {
                 onCalendarToday: onCalendarToday, onSubmitTextCommand: onSubmitTextCommand,
                 onSelectEvent: { selectedEvent = $0 }, onShowAllActivity: { section = .activity }
             )
-        case .activity, .conversations:
+        case .activity:
             ActivityListView(
                 history: appState.history, onUndoToggle: onUndoToggle,
                 onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
+            )
+        case .conversations:
+            ConversationsListView(
+                history: appState.history, onUndoToggle: onUndoToggle, onDeleteHistoryEntry: onDeleteHistoryEntry
             )
         case .settings:
             SettingsView(appState: appState, onDismiss: { section = .calendar }, accountActions: accountActions)

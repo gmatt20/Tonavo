@@ -25,6 +25,10 @@ class CreateHistoryPayload(BaseModel):
     summary: str
     is_error: bool = False
     undo: list[dict] = []
+    # Groups this entry with the rest of its widget session — see
+    # db/history_entries.sql. Client-generated, not server-validated beyond
+    # shape; absent on an entry outside any active conversation.
+    conversation_id: str | None = None
 
 
 class UpdateUndoPayload(BaseModel):
@@ -40,7 +44,9 @@ async def list_history(user: dict = Depends(current_user)) -> dict:
 
 @router.post("")
 async def create_entry(payload: CreateHistoryPayload, user: dict = Depends(current_user)) -> dict:
-    return await store.insert_entry(user["id"], payload.transcript, payload.summary, payload.is_error, payload.undo)
+    return await store.insert_entry(
+        user["id"], payload.transcript, payload.summary, payload.is_error, payload.undo, payload.conversation_id
+    )
 
 
 @router.patch("/{entry_id}")

@@ -1,4 +1,4 @@
-import SwiftUI
+    import SwiftUI
 
 /// Reports the overlay's true rendered height up to `OverlayWindowController`,
 /// which resizes the real NSWindow to match (SwiftUI can wrap/grow its own
