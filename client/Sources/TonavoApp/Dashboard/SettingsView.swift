@@ -40,7 +40,7 @@ struct SettingsView: View {
         .padding(Theme.Spacing.margin)
         .frame(width: 520, height: 640)
         .interactiveDismissDisabled(isAccountActionRunning)
-        .background(Theme.surface)
+        .background(Theme.background)
         .onAppear { inputDevices = AudioDeviceLister.inputDevices() }
     }
 

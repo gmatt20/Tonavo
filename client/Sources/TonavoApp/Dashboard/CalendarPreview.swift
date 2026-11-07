@@ -76,10 +76,10 @@ private struct TimelineGridlines: View {
                 HStack(alignment: .top, spacing: 6) {
                     Text(hourLabel(hour))
                         .font(.system(size: 9, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary.opacity(0.35))
+                        .foregroundStyle(Theme.textSecondary)
                         .frame(width: Self.labelWidth, alignment: .trailing)
                     Rectangle()
-                        .fill(Theme.textPrimary.opacity(0.08))
+                        .fill(Theme.border)
                         .frame(height: 1)
                 }
                 .frame(height: hourHeight, alignment: .top)
@@ -94,29 +94,40 @@ private struct TimelineGridlines: View {
     }
 }
 
-/// One event's block on a timeline — title and time, positioned by the
-/// caller via `timelineOffset`/`timelineHeight`.
+/// A rotation of accent colors for event blocks — gives a timeline with
+/// several events a glanceable sense of distinct entries, the way the
+/// mockup's "Morning run"/"Programming Styles"/"Project work" blocks each
+/// carry their own left-edge color, without needing a real per-event
+/// category concept (Google Calendar's own colorId is free text the user
+/// rarely sets).
+private func timelineAccentColor(for index: Int) -> Color {
+    [Theme.gold, Theme.brand, Theme.softJade][index % 3]
+}
+
+/// One event's block on a timeline — a colored left-edge accent plus title
+/// and time, positioned by the caller via `timelineOffset`/`timelineHeight`.
 private struct TimelineEventBlock: View {
     let event: CalendarEventDTO
+    var accentColor: Color = Theme.gold
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(event.summary ?? "Untitled")
-                .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            Text(event.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
-                .font(.system(size: 8, design: .rounded))
-                .foregroundStyle(Theme.textPrimary.opacity(0.55))
+        HStack(spacing: 0) {
+            Rectangle().fill(accentColor).frame(width: 3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.summary ?? "Untitled")
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Text(event.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
+                    .font(.system(size: 8, design: .rounded))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.gold.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
-        .overlay(
-            RoundedRectangle(cornerRadius: 5)
-                .strokeBorder(Theme.gold.opacity(0.4), lineWidth: 1)
-        )
+        .background(Theme.surfaceSecondary)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -133,14 +144,14 @@ private struct TimelineHighlightBlock: View {
                 .foregroundStyle(Theme.gold)
             Text(slot.start.formatted(date: .omitted, time: .shortened))
                 .font(.system(size: 8, design: .rounded))
-                .foregroundStyle(Theme.textPrimary.opacity(0.55))
+                .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.gold.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+        .background(Theme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         .overlay(
-            RoundedRectangle(cornerRadius: 5)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Theme.gold.opacity(0.65), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
         )
     }
@@ -158,7 +169,7 @@ private struct AllDayChip: View {
             .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(Theme.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+            .background(Theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -196,8 +207,8 @@ struct CalendarDayTimeline: View {
 
             ZStack(alignment: .topLeading) {
                 TimelineGridlines(hourRange: hourRange, hourHeight: hourHeight)
-                ForEach(timedEvents) { event in
-                    TimelineEventBlock(event: event)
+                ForEach(Array(timedEvents.enumerated()), id: \.element.id) { index, event in
+                    TimelineEventBlock(event: event, accentColor: timelineAccentColor(for: index))
                         .padding(.leading, TimelineGridlines.labelWidth + 6)
                         .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
                         .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
@@ -213,7 +224,6 @@ struct CalendarDayTimeline: View {
         }
         .padding(Theme.Spacing.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -268,8 +278,10 @@ struct CalendarWeekTimeline: View {
                     Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
                     ForEach(days) { day in
                         ZStack(alignment: .topLeading) {
-                            ForEach(day.events.filter { !$0.start.isAllDay }) { event in
-                                TimelineEventBlock(event: event)
+                            ForEach(
+                                Array(day.events.filter { !$0.start.isAllDay }.enumerated()), id: \.element.id
+                            ) { index, event in
+                                TimelineEventBlock(event: event, accentColor: timelineAccentColor(for: index))
                                     .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
                                     .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
                                     .onTapGesture { onSelectEvent(event) }
@@ -301,7 +313,6 @@ struct CalendarWeekTimeline: View {
             }
         }
         .padding(Theme.Spacing.cardPadding)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -343,7 +354,6 @@ struct CalendarMonthGrid: View {
             }
         }
         .padding(Theme.Spacing.cardPadding)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 
     /// Full weeks covering the month — padded with adjacent-month days on
@@ -451,7 +461,6 @@ struct CalendarYearGrid: View {
             }
         }
         .padding(Theme.Spacing.cardPadding)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var months: [Date] {
@@ -547,7 +556,7 @@ private struct DayDot: View {
     ]
     return CalendarDayTimeline(events: events)
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }
 
 #Preview("Month grid") {
@@ -571,7 +580,7 @@ private struct DayDot: View {
     ]
     return CalendarMonthGrid(monthStart: monthStart, events: events)
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }
 
 #Preview("Year grid") {
@@ -579,5 +588,5 @@ private struct DayDot: View {
     let yearStart = calendar.date(from: calendar.dateComponents([.year], from: Date())) ?? Date()
     return CalendarYearGrid(yearStart: yearStart, events: [])
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }

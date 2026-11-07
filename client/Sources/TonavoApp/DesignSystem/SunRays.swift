@@ -47,5 +47,5 @@ struct SunRays: Shape {
         .fill(Theme.gold)
         .frame(width: 120, height: 120)
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }

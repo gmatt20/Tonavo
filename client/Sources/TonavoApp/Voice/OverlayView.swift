@@ -103,7 +103,7 @@ struct OverlayView: View {
 #Preview("Idle") {
     OverlayView(model: { let m = OverlayModel(); m.state = .idle; return m }(), onDismiss: {}, onConfirm: {})
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }
 
 #Preview("Listening") {
@@ -118,7 +118,7 @@ struct OverlayView: View {
         onConfirm: {}
     )
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
 
 #Preview("Done") {
@@ -133,7 +133,7 @@ struct OverlayView: View {
         onConfirm: {}
     )
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
 
 #Preview("Needs confirmation") {
@@ -149,7 +149,7 @@ struct OverlayView: View {
         onConfirm: {}
     )
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
 
 #Preview("Error") {
@@ -163,5 +163,5 @@ struct OverlayView: View {
         onConfirm: {}
     )
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }

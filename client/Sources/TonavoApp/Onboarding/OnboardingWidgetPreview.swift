@@ -26,5 +26,5 @@ struct OnboardingWidgetPreview: View {
 #Preview {
     OnboardingWidgetPreview()
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }

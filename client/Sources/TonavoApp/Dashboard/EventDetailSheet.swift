@@ -91,7 +91,7 @@ struct EventDetailSheet: View {
         .padding(24)
         .frame(width: 360)
         .frame(minHeight: 200)
-        .background(Theme.surface)
+        .background(Theme.background)
     }
 
     private var timeRangeLabel: String {

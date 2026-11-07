@@ -40,6 +40,6 @@ struct OnboardingStepLayout<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .foregroundStyle(Theme.textPrimary)
-        .background(Theme.surface)
+        .background(Theme.background)
     }
 }

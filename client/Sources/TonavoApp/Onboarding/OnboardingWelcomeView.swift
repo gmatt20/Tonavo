@@ -49,7 +49,7 @@ struct OnboardingWelcomeView: View {
             .frame(maxWidth: .infinity)
         }
         .foregroundStyle(Theme.textPrimary)
-        .background(Theme.surface)
+        .background(Theme.background)
     }
 }
 

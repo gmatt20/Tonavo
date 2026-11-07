@@ -61,7 +61,7 @@ struct MainAppView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.surface)
+        .background(Theme.background)
     }
 
     private func continueShortcut() {

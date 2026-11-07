@@ -60,12 +60,12 @@ struct LiveWaveformBars: View {
     )
     .frame(width: 120, height: 120)
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
 
 #Preview("Talking") {
     LiveWaveformBars(levels: [0.02, 0.1, 0.03, 0.14, 0.05], isActive: true, tint: Theme.gold)
         .frame(width: 120, height: 120)
         .padding(40)
-        .background(Theme.surface)
+        .background(Theme.background)
 }

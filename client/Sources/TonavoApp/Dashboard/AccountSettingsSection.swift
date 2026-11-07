@@ -95,5 +95,5 @@ struct AccountSettingsSection: View {
     AccountSettingsSection(isSignedIn: true, actions: .preview, onDismiss: {}, isRunning: .constant(false))
         .padding(32)
         .frame(width: 480)
-        .background(Theme.surface)
+        .background(Theme.background)
 }

@@ -94,7 +94,7 @@ struct VoiceIndicator: View {
         }
     }
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
 
 #Preview("Listening, live levels") {
@@ -105,7 +105,7 @@ struct VoiceIndicator: View {
         return m
     }())
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
 
 #Preview("Speaking its reply") {
@@ -117,5 +117,5 @@ struct VoiceIndicator: View {
         return m
     }())
     .padding(40)
-    .background(Theme.surface)
+    .background(Theme.background)
 }
