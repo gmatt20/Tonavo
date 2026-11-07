@@ -7,7 +7,13 @@ from enum import Enum
 
 from pydantic import BaseModel
 
-from app.calendar.conflicts import describe_clashes, event_interval, overlapping_events
+from app.calendar.conflicts import (
+    describe_clashes,
+    event_interval,
+    expand_occurrences,
+    latest_event_end,
+    overlapping_events,
+)
 from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, UpdateEvent
 
 
@@ -48,12 +54,14 @@ class ActionValidator:
                 reason="Destructive action always confirms before applying.",
             )
 
-        clashes = _clashes_for(action, events or [])
+        clashes, clashing, recurring = _clashes_for(action, events or [])
         if clashes:
             return ValidatedAction(
                 action=action,
                 status=ValidationStatus.NEEDS_CONFIRMATION,
-                reason=describe_clashes(clashes),
+                reason=describe_clashes(
+                    clashes, clashing_occurrences=clashing, recurring=recurring
+                ),
             )
 
         return ValidatedAction(action=action, status=ValidationStatus.OK)
@@ -89,9 +97,28 @@ def _proposed_interval(action: Action, events: list[dict]) -> tuple[datetime, da
             return None
 
 
-def _clashes_for(action: Action, events: list[dict]) -> list[dict]:
+def _clashes_for(action: Action, events: list[dict]) -> tuple[list[dict], int, bool]:
+    """The existing commitments this action would collide with, how many of
+    its occurrences collide, and whether it repeats at all — a repeating
+    event is usually fine on most dates and wrong on a few.
+    """
     interval = _proposed_interval(action, events)
     if interval is None:
-        return []
+        return ([], 0, False)
+    horizon = latest_event_end(events)
+    if horizon is None:
+        return ([], 0, False)  # nothing fetched to collide with
+
+    recurrence = action.event.recurrence if isinstance(action, (CreateEvent, BlockTime)) else None
+    occurrences = expand_occurrences(interval[0], interval[1], recurrence, through=horizon)
     ignoring = action.event_id if isinstance(action, UpdateEvent) else None
-    return overlapping_events(interval[0], interval[1], events, ignoring_event_id=ignoring)
+
+    seen: dict[str, dict] = {}
+    clashing = 0
+    for start, end in occurrences:
+        found = overlapping_events(start, end, events, ignoring_event_id=ignoring)
+        if found:
+            clashing += 1
+        for event in found:
+            seen.setdefault(event.get("id") or str(id(event)), event)
+    return (list(seen.values()), clashing, recurrence is not None)

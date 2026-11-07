@@ -5,7 +5,12 @@ both halves: what counts, and what deliberately does not.
 
 from datetime import datetime, timedelta, timezone
 
-from app.calendar.conflicts import describe_clashes, overlapping_events
+from app.calendar.conflicts import (
+    MAX_OCCURRENCES,
+    describe_clashes,
+    expand_occurrences,
+    overlapping_events,
+)
 
 BASE = datetime(2026, 11, 7, 15, 0, tzinfo=timezone.utc)
 
@@ -105,3 +110,55 @@ def test_the_reason_counts_the_remaining_clashes():
     ]
     reason = describe_clashes(existing)
     assert "Dentist" in reason and "1 other event" in reason
+
+
+# --- Recurring expansion --------------------------------------------------
+
+
+def test_a_plain_event_expands_to_just_itself():
+    occurrences = expand_occurrences(
+        BASE, BASE + timedelta(hours=1), None, through=BASE + timedelta(days=90)
+    )
+    assert occurrences == [(BASE, BASE + timedelta(hours=1))]
+
+
+def test_every_occurrence_carries_the_first_instances_duration():
+    occurrences = expand_occurrences(
+        BASE,
+        BASE + timedelta(hours=4),
+        "RRULE:FREQ=WEEKLY;COUNT=3",
+        through=BASE + timedelta(days=90),
+    )
+    assert len(occurrences) == 3
+    assert all(end - start == timedelta(hours=4) for start, end in occurrences)
+
+
+def test_expansion_stops_at_the_horizon():
+    # Nothing past the fetched window to compare against, so don't expand there.
+    occurrences = expand_occurrences(
+        BASE, BASE + timedelta(hours=1), "RRULE:FREQ=DAILY", through=BASE + timedelta(days=3)
+    )
+    assert len(occurrences) == 4  # today plus three more
+
+
+def test_an_endless_rule_is_bounded_rather_than_hanging():
+    occurrences = expand_occurrences(
+        BASE, BASE + timedelta(hours=1), "RRULE:FREQ=HOURLY", through=BASE + timedelta(days=3650)
+    )
+    assert len(occurrences) == MAX_OCCURRENCES
+
+
+def test_an_unparseable_rule_falls_back_to_the_single_instance():
+    # Model-generated: a malformed rule should cost coverage, not the command.
+    occurrences = expand_occurrences(
+        BASE, BASE + timedelta(hours=1), "RRULE:FREQ=NONSENSE", through=BASE + timedelta(days=30)
+    )
+    assert occurrences == [(BASE, BASE + timedelta(hours=1))]
+
+
+def test_several_clashing_occurrences_read_as_a_count_not_a_fraction():
+    existing = [_event("a", BASE, BASE + timedelta(hours=1), summary="Dentist")]
+    reason = describe_clashes(existing, clashing_occurrences=3, recurring=True)
+    assert "3 occurrences clash" in reason
+    assert "Dentist" in reason
+    assert " of " not in reason

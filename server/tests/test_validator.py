@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, UpdateEvent
 from app.validator import ActionValidator, ValidationStatus
@@ -133,3 +133,48 @@ def test_without_calendar_events_validation_behaves_as_before():
     # silently skipping conflict checks *and* must not break.
     action = CreateEvent(confidence=0.95, event=_event())
     assert ActionValidator().validate(action, existing_event_ids=set()).status == ValidationStatus.OK
+
+
+# --- Recurring conflict detection -----------------------------------------
+
+
+def _recurring(title="Shift", recurrence="RRULE:FREQ=WEEKLY;COUNT=4") -> EventDetails:
+    return EventDetails(title=title, start=NOW, end=LATER, recurrence=recurrence)
+
+
+def test_a_clash_on_a_later_occurrence_is_caught_not_just_the_first():
+    # The real case: weekend shifts are fine this week and collide in three
+    # weeks. Checking only the first instance would miss it entirely.
+    third_week = NOW + timedelta(weeks=2)
+    action = CreateEvent(confidence=0.95, event=_recurring())
+    result = ActionValidator().validate(
+        action,
+        existing_event_ids={"evt_1"},
+        events=[_existing("evt_1", start=third_week, end=third_week + timedelta(hours=1))],
+    )
+    assert result.status == ValidationStatus.NEEDS_CONFIRMATION
+
+
+def test_the_reason_says_how_many_occurrences_clash():
+    third_week = NOW + timedelta(weeks=2)
+    action = CreateEvent(confidence=0.95, event=_recurring())
+    result = ActionValidator().validate(
+        action,
+        existing_event_ids={"evt_1"},
+        events=[_existing("evt_1", start=third_week, end=third_week + timedelta(hours=1))],
+    )
+    assert "1 occurrence clashes" in result.reason
+    # Never claims a total: occurrences past the last fetched event are
+    # not checked, so a denominator would be asserting more than we know.
+    assert " of " not in result.reason
+
+
+def test_a_recurring_series_clear_of_everything_stays_ok():
+    far_off = NOW + timedelta(weeks=2, hours=6)
+    action = CreateEvent(confidence=0.95, event=_recurring())
+    result = ActionValidator().validate(
+        action,
+        existing_event_ids={"evt_1"},
+        events=[_existing("evt_1", start=far_off, end=far_off + timedelta(hours=1))],
+    )
+    assert result.status == ValidationStatus.OK

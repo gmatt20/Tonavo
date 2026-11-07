@@ -11,11 +11,15 @@ the next begins is normal scheduling, so the overlap test is strict.
 
 Existing recurring series need no special handling here — the calendar
 window is fetched with singleEvents=True, so they arrive already expanded
-into individual instances. A *newly proposed* recurring event is the open
-case: only its first instance is checked today.
+into individual instances. A newly *proposed* recurring event does need
+expanding, which is what `expand_occurrences` is for: "six weekend shifts"
+has to be checked occurrence by occurrence, since the clash is rarely on
+the first one.
 """
 
 from datetime import datetime
+
+from dateutil.rrule import rrulestr
 
 
 def _event_time(value: dict | None) -> datetime | None:
@@ -41,6 +45,52 @@ def event_interval(event: dict) -> tuple[datetime, datetime] | None:
     start = _event_time(event.get("start"))
     end = _event_time(event.get("end"))
     return (start, end) if start and end else None
+
+
+#: A recurrence with no COUNT or UNTIL repeats forever; expansion is bounded
+#: by the calendar window anyway, so this only guards a pathological rule.
+MAX_OCCURRENCES = 200
+
+
+def expand_occurrences(
+    start: datetime,
+    end: datetime,
+    recurrence: str | None,
+    *,
+    through: datetime,
+) -> list[tuple[datetime, datetime]]:
+    """Every occurrence of a proposed event that begins at or before
+    `through`, each carrying the first instance's duration.
+
+    A rule we cannot parse falls back to the single first instance rather
+    than failing the command — the RRULE is model-generated, so a malformed
+    one should cost conflict coverage, not the whole request.
+    """
+    if not recurrence:
+        return [(start, end)]
+
+    duration = end - start
+    try:
+        rule = rrulestr(recurrence, dtstart=start)
+    except (ValueError, TypeError):
+        return [(start, end)]
+
+    occurrences: list[tuple[datetime, datetime]] = []
+    for occurrence_start in rule:
+        if occurrence_start > through:
+            break
+        occurrences.append((occurrence_start, occurrence_start + duration))
+        if len(occurrences) >= MAX_OCCURRENCES:
+            break
+    return occurrences or [(start, end)]
+
+
+def latest_event_end(events: list[dict]) -> datetime | None:
+    """How far ahead conflicts can be detected at all — past the last event
+    we fetched there is nothing to compare an occurrence against.
+    """
+    ends = [interval[1] for event in events if (interval := event_interval(event))]
+    return max(ends) if ends else None
 
 
 def overlapping_events(
@@ -70,9 +120,18 @@ def overlapping_events(
     return clashes
 
 
-def describe_clashes(clashes: list[dict]) -> str:
+def describe_clashes(
+    clashes: list[dict],
+    *,
+    clashing_occurrences: int = 1,
+    recurring: bool = False,
+) -> str:
     """A reason the user can actually act on — what they are already
     committed to, at what time, so they can confirm or say "move it".
+
+    Deliberately reports how many occurrences *do* clash rather than "N of
+    M": expansion stops at the last fetched event, so a total would count
+    occurrences that were never actually checked.
     """
     first = clashes[0]
     title = first.get("summary") or "an existing event"
@@ -81,6 +140,18 @@ def describe_clashes(clashes: list[dict]) -> str:
     if interval is not None:
         start, end = interval
         when = f" ({_clock(start)}–{_clock(end)})"
+
+    if recurring:
+        if clashing_occurrences == 1:
+            return (
+                f"1 occurrence clashes with “{title}”{when} on {_day(first)}, "
+                "already on your calendar."
+            )
+        return (
+            f"{clashing_occurrences} occurrences clash with events already on your "
+            f"calendar — the first is “{title}”{when} on {_day(first)}."
+        )
+
     if len(clashes) == 1:
         return f"This clashes with “{title}”{when}, already on your calendar."
     others = len(clashes) - 1
@@ -89,6 +160,11 @@ def describe_clashes(clashes: list[dict]) -> str:
         f"This clashes with “{title}”{when} and {others} other {plural} "
         "already on your calendar."
     )
+
+
+def _day(event: dict) -> str:
+    interval = event_interval(event)
+    return interval[0].strftime("%b %-d") if interval else "that day"
 
 
 def _clock(value: datetime) -> str:
