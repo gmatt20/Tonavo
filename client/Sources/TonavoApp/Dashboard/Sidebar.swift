@@ -47,7 +47,8 @@ struct Sidebar: View {
             VStack(spacing: 2) {
                 ForEach(DashboardSection.allCases, id: \.self) { section in
                     SidebarRow(
-                        label: section.label, symbolName: section.symbolName, isSelected: section == selection
+                        label: section.label, symbolName: section.symbolName,
+                        isSelected: section == selection
                     ) {
                         selection = section
                     }
@@ -87,12 +88,10 @@ struct Sidebar: View {
     private var brandRow: some View {
         HStack(spacing: 12) {
             TonavoMark(tint: Theme.gold)
-                .padding(9)
-                .frame(width: 40, height: 40)
-                .background(Theme.brand, in: RoundedRectangle(cornerRadius: 10))
+                .frame(width: 44, height: 44)
                 .accessibilityHidden(true)
             Text("Tonavo")
-                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.textPrimary)
         }
     }
@@ -111,13 +110,17 @@ private struct SidebarRow: View {
                     .font(.system(size: 13))
                     .frame(width: 18)
                 Text(label)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular, design: .rounded))
+                    .font(
+                        .system(
+                            size: 13, weight: isSelected ? .semibold : .regular, design: .rounded))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(isSelected ? Theme.selected : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+            .background(
+                isSelected ? Theme.selected : Color.clear, in: RoundedRectangle(cornerRadius: 8)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

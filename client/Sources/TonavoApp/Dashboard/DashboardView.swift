@@ -80,9 +80,7 @@ struct DashboardView: View {
     private var connectCard: some View {
         VStack(spacing: 14) {
             TonavoMark(tint: Theme.gold)
-                .padding(14)
                 .frame(width: 64, height: 64)
-                .background(Theme.brand, in: RoundedRectangle(cornerRadius: 16))
             Text("Connect your calendar")
                 .font(Theme.TypeScale.title)
                 .foregroundStyle(Theme.textPrimary)
