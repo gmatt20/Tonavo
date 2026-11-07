@@ -2,11 +2,13 @@
 conflicts, ambiguity, and destructive ops always require confirmation.
 """
 
+from datetime import datetime
 from enum import Enum
 
 from pydantic import BaseModel
 
-from app.schemas.actions import Action, DeleteEvent, UpdateEvent
+from app.calendar.conflicts import describe_clashes, event_interval, overlapping_events
+from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, UpdateEvent
 
 
 class ValidationStatus(str, Enum):
@@ -22,7 +24,9 @@ class ValidatedAction(BaseModel):
 
 
 class ActionValidator:
-    def validate(self, action: Action, existing_event_ids: set[str]) -> ValidatedAction:
+    def validate(
+        self, action: Action, existing_event_ids: set[str], events: list[dict] | None = None
+    ) -> ValidatedAction:
         if action.ambiguous:
             return ValidatedAction(
                 action=action,
@@ -44,9 +48,50 @@ class ActionValidator:
                 reason="Destructive action always confirms before applying.",
             )
 
+        clashes = _clashes_for(action, events or [])
+        if clashes:
+            return ValidatedAction(
+                action=action,
+                status=ValidationStatus.NEEDS_CONFIRMATION,
+                reason=describe_clashes(clashes),
+            )
+
         return ValidatedAction(action=action, status=ValidationStatus.OK)
 
     def validate_all(
-        self, actions: list[Action], existing_event_ids: set[str]
+        self, actions: list[Action], existing_event_ids: set[str], events: list[dict] | None = None
     ) -> list[ValidatedAction]:
-        return [self.validate(a, existing_event_ids) for a in actions]
+        return [self.validate(a, existing_event_ids, events) for a in actions]
+
+
+def _proposed_interval(action: Action, events: list[dict]) -> tuple[datetime, datetime] | None:
+    """When the action would actually occupy the calendar. An update may
+    move only one edge, so the side it leaves alone is read back off the
+    event being moved rather than guessed.
+    """
+    match action:
+        case CreateEvent() | BlockTime():
+            return (action.event.start, action.event.end)
+        case UpdateEvent():
+            if action.new_start is None and action.new_end is None:
+                return None  # a pure recolor occupies no new time
+            original = next((e for e in events if e.get("id") == action.event_id), None)
+            existing = event_interval(original) if original else None
+            start = action.new_start or (existing[0] if existing else None)
+            end = action.new_end or (existing[1] if existing else None)
+            if start is None or end is None:
+                return None
+            if action.new_start is not None and action.new_end is None and existing is not None:
+                # Moved, not resized: carry the original duration along.
+                end = start + (existing[1] - existing[0])
+            return (start, end)
+        case _:
+            return None
+
+
+def _clashes_for(action: Action, events: list[dict]) -> list[dict]:
+    interval = _proposed_interval(action, events)
+    if interval is None:
+        return []
+    ignoring = action.event_id if isinstance(action, UpdateEvent) else None
+    return overlapping_events(interval[0], interval[1], events, ignoring_event_id=ignoring)

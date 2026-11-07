@@ -196,7 +196,9 @@ async def _resolve_command(
         if focus_label is not None:
             await status(f"Looking at {focus_label}…")
 
-        validated = _validator.validate_all(intent_result.actions, existing_event_ids)
+        validated = _validator.validate_all(
+            intent_result.actions, existing_event_ids, calendar_context["events"]
+        )
         has_writes = any(
             v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS for v in validated
         )
