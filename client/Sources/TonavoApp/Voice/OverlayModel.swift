@@ -30,4 +30,12 @@ final class OverlayModel: ObservableObject {
     /// Whether tapping Undo right now would undo or redo — drives the
     /// button's label.
     @Published var pendingUndoDirection: UndoDirection = .undo
+    /// Real open slots from the last find_free_time, offered as something
+    /// to pick rather than only highlighted on the Dashboard grid behind
+    /// the overlay — the user is looking here, not there.
+    @Published var candidateSlots: [CandidateSlotDTO] = []
+    /// The user's own timezone, so a slot shows the time they'd actually
+    /// turn up at. Mirrors `AppState.effectiveTimeZoneIdentifier`, which
+    /// may be an explicit Settings override rather than the system zone.
+    @Published var timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier
 }

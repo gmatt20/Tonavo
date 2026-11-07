@@ -28,6 +28,10 @@ struct OverlayView: View {
     var onDismiss: () -> Void
     var onConfirm: () -> Void
     var onUndo: () -> Void = {}
+    /// Picks one of the offered openings — handled by submitting it as an
+    /// ordinary follow-up command, so it resolves through the same pipeline
+    /// as saying "the afternoon one" out loud.
+    var onSelectSlot: (CandidateSlotDTO) -> Void = { _ in }
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
     var body: some View {
@@ -35,6 +39,9 @@ struct OverlayView: View {
             header
             if !model.transcript.isEmpty {
                 transcriptCard
+            }
+            if !model.candidateSlots.isEmpty {
+                slotPicker
             }
             if !model.pendingConfirmations.isEmpty || !model.pendingUndo.isEmpty {
                 footerActions
@@ -123,6 +130,62 @@ struct OverlayView: View {
         .transition(.opacity)
     }
 
+    // MARK: - Openings to pick from
+
+    /// These are real computed openings, not the model's guesses, so they
+    /// are safe to act on directly — tapping one is the same as naming it
+    /// out loud, which the hint keeps offering since the mic is the point.
+    private var slotPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(model.candidateSlots) { slot in
+                Button {
+                    onSelectSlot(slot)
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(slotDay(slot))
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Theme.textPrimary)
+                            Text(slotTimeRange(slot))
+                                .font(.system(size: 11, design: .rounded))
+                                .foregroundStyle(Theme.textPrimary.opacity(0.6))
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.gold)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Book \(slotDay(slot)), \(slotTimeRange(slot))")
+            }
+
+            Text("Or just say which one.")
+                .font(.system(size: 10, design: .rounded))
+                .foregroundStyle(Theme.textPrimary.opacity(0.45))
+        }
+        .transition(.opacity)
+    }
+
+    private var slotTimeZone: TimeZone {
+        TimeZone(identifier: model.timeZoneIdentifier) ?? .autoupdatingCurrent
+    }
+
+    private func slotDay(_ slot: CandidateSlotDTO) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day()
+        style.timeZone = slotTimeZone
+        return slot.start.formatted(style)
+    }
+
+    private func slotTimeRange(_ slot: CandidateSlotDTO) -> String {
+        slotTimeRangeText(from: slot.start, to: slot.end, timeZone: slotTimeZone)
+    }
+
     // MARK: - Actions
 
     /// Full-width and unmistakable rather than a chip tucked beside the
@@ -161,6 +224,28 @@ struct OverlayView: View {
         default: nil
         }
     }
+}
+
+/// "2 – 4 PM" rather than "2:00 PM – 4:00 PM": a whole hour needs no
+/// minutes, and a meridiem shared by both ends needs saying once. Kept at
+/// file scope so the edge cases — noon, midnight, a range crossing from
+/// morning to afternoon — are directly testable.
+func slotTimeRangeText(from start: Date, to end: Date, timeZone: TimeZone) -> String {
+    var calendar = Calendar.current
+    calendar.timeZone = timeZone
+    let startIsPM = calendar.component(.hour, from: start) >= 12
+    let endIsPM = calendar.component(.hour, from: end) >= 12
+    let startText = clockText(start, in: calendar, includeMeridiem: startIsPM != endIsPM)
+    let endText = clockText(end, in: calendar, includeMeridiem: true)
+    return "\(startText) – \(endText)"
+}
+
+private func clockText(_ date: Date, in calendar: Calendar, includeMeridiem: Bool) -> String {
+    let hour = calendar.component(.hour, from: date)
+    let minute = calendar.component(.minute, from: date)
+    let twelveHour = hour % 12 == 0 ? 12 : hour % 12
+    let body = minute == 0 ? "\(twelveHour)" : String(format: "%d:%02d", twelveHour, minute)
+    return includeMeridiem ? "\(body) \(hour >= 12 ? "PM" : "AM")" : body
 }
 
 private struct OverlayActionStyle: ButtonStyle {
@@ -228,6 +313,32 @@ private struct OverlayActionStyle: ButtonStyle {
             )
             m.transcript = "Schedule a pizza party at 7"
             m.pendingConfirmations = [["type": .string("create_event")]]
+            return m
+        }(),
+        onDismiss: {},
+        onConfirm: {}
+    )
+    .padding(40)
+    .background(Theme.background)
+}
+
+#Preview("Choose a time") {
+    OverlayView(
+        model: {
+            let m = OverlayModel()
+            m.state = .result(summary: "I found two openings for your study session.", undoable: false)
+            m.transcript = "When am I free for a couple hours this week?"
+            let calendar = Calendar.current
+            m.candidateSlots = [
+                CandidateSlotDTO(
+                    start: calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 14))!,
+                    end: calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 16))!
+                ),
+                CandidateSlotDTO(
+                    start: calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 10))!,
+                    end: calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 12))!
+                ),
+            ]
             return m
         }(),
         onDismiss: {},

@@ -16,6 +16,9 @@ final class OverlayWindowController {
     /// Fired when the user taps Undo on a just-applied action — reversing
     /// it is the caller's job.
     var onUndoRequested: (() -> Void)?
+    /// Fired when the user picks one of the offered openings — booking it
+    /// is the caller's job.
+    var onSlotSelected: ((CandidateSlotDTO) -> Void)?
     /// The overlay's resting height — matches what `OverlayView` renders for
     /// a single-line reply. A fresh `show()` always starts here; a longer
     /// reply grows the window from there via `updateHeight`.
@@ -36,6 +39,7 @@ final class OverlayWindowController {
                     onDismiss: { [weak self] in self?.onDismissRequested?() },
                     onConfirm: { [weak self] in self?.onConfirmRequested?() },
                     onUndo: { [weak self] in self?.onUndoRequested?() },
+                    onSelectSlot: { [weak self] slot in self?.onSlotSelected?(slot) },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }
                 )
             )

@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appState.shortcutError = "Your saved shortcut is unavailable. Right Option is ready; you can choose another in Settings."
         }
         overlay.model.shortcut = appState.voiceShortcut
+        overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         hotkey.isRecordingShortcut = { [weak appState] in appState?.isRecordingShortcut == true }
         hotkey.onExistingShortcutRecorded = { [weak appState] in
             appState?.shortcutError = nil
@@ -99,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let entryID = self.currentHistoryEntryID else { return }
             self.toggleUndo(for: entryID)
         }
+        overlay.onSlotSelected = { [weak self] slot in self?.bookCandidateSlot(slot) }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
@@ -324,6 +326,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
         appState.highlightedSlots = []
+        overlay.model.candidateSlots = []
+        overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         currentHistoryEntryID = nil
         overlay.show()
 
@@ -446,6 +450,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shares the same overlay and widget conversation as voice, so a
     /// typed follow-up to a spoken command (or vice versa) resolves "it"
     /// correctly either way — there's one conversation, not two.
+    /// Booking a chosen opening goes back through the ordinary command
+    /// pipeline rather than inventing a new action type. The widget
+    /// conversation already carries what "it" refers to, so naming the time
+    /// is all the model needs — the same path as saying "the afternoon one"
+    /// out loud, which is still offered alongside.
+    private func bookCandidateSlot(_ slot: CandidateSlotDTO) {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day().hour().minute()
+        style.timeZone = TimeZone(identifier: appState.effectiveTimeZoneIdentifier) ?? .autoupdatingCurrent
+        submitTextCommand("Book it on \(slot.start.formatted(style)).")
+    }
+
     private func submitTextCommand(_ text: String) {
         guard !isChangingAccount else { return }
         conversation.activate()
@@ -458,6 +473,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
         appState.highlightedSlots = []
+        overlay.model.candidateSlots = []
+        overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         currentHistoryEntryID = nil
         overlay.show()
 
@@ -513,6 +530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = undoActions
         overlay.model.pendingUndoDirection = .undo
         appState.highlightedSlots = message.actions.flatMap { $0.candidateSlots ?? [] }
+        overlay.model.candidateSlots = appState.highlightedSlots
 
         await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
         // No speakIfEnabled call here: when speech was requested, the server
@@ -878,6 +896,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = []
         overlay.model.workingStatus = "Thinking…"
         appState.highlightedSlots = []
+        overlay.model.candidateSlots = []
         currentHistoryEntryID = nil
     }
 
