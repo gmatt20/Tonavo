@@ -141,24 +141,29 @@ def describe_clashes(
         start, end = interval
         when = f" ({_clock(start)}–{_clock(end)})"
 
+    # This becomes the whole reply the user hears (see main._final_reply),
+    # so it has to say what the clash is *and* that nothing has happened yet.
+    nudge = " Nothing's booked yet — confirm if you want it anyway."
+
     if recurring:
         if clashing_occurrences == 1:
             return (
-                f"1 occurrence clashes with “{title}”{when} on {_day(first)}, "
-                "already on your calendar."
+                f"1 occurrence clashes with “{title}”{when} on {_day(first)}."
+                + nudge
             )
         return (
             f"{clashing_occurrences} occurrences clash with events already on your "
             f"calendar — the first is “{title}”{when} on {_day(first)}."
+            + nudge
         )
 
     if len(clashes) == 1:
-        return f"This clashes with “{title}”{when}, already on your calendar."
+        return f"That overlaps “{title}”{when}, already on your calendar." + nudge
     others = len(clashes) - 1
     plural = "event" if others == 1 else "events"
     return (
-        f"This clashes with “{title}”{when} and {others} other {plural} "
-        "already on your calendar."
+        f"That overlaps “{title}”{when} and {others} other {plural} "
+        "already on your calendar." + nudge
     )
 
 

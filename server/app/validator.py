@@ -51,7 +51,9 @@ class ActionValidator:
             return ValidatedAction(
                 action=action,
                 status=ValidationStatus.NEEDS_CONFIRMATION,
-                reason="Destructive action always confirms before applying.",
+                # Surfaced to the user verbatim as the reply (see
+                # _final_reply), so it reads as speech, not a log line.
+                reason="That one's permanent — confirm and I'll delete it.",
             )
 
         clashes, clashing, recurring = _clashes_for(action, events or [])

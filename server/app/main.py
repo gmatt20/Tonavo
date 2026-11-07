@@ -97,12 +97,25 @@ def _final_reply(model_reply: str, results: list[dict]) -> str:
     command ran, so it can't know about a rejected or failed write — those
     only surface once the real calendar is touched. Surface those reasons
     instead of letting the model's reply claim something that didn't happen.
+
+    The same applies to anything held for confirmation. The model writes its
+    reply believing its actions will be applied, so when the validator holds
+    one back it will happily narrate a write that never occurred ("I've put
+    Pizza Party on for 7 anyway") while the event does not exist. Nothing
+    pending may be described by the model's own text.
     """
     failure_reasons = [
         r["reason"] for r in results if r["status"] in ("rejected", "failed") and r.get("reason")
     ]
     if failure_reasons:
         return " ".join(dict.fromkeys(failure_reasons))
+
+    pending_reasons = [
+        r["reason"] for r in results if r["status"] == "needs_confirmation" and r.get("reason")
+    ]
+    if pending_reasons:
+        return " ".join(dict.fromkeys(pending_reasons))
+
     return model_reply
 
 

@@ -262,3 +262,32 @@ async def test_resolve_command_attaches_speech_audio_when_requested(mock_parse, 
     )
 
     assert message["speech_audio_base64"] is not None
+
+
+def test_final_reply_never_lets_the_model_narrate_a_write_that_is_still_pending():
+    # The model writes its reply believing its actions will be applied, so
+    # on a conflict it will claim a booking that never happened while the
+    # event sits unconfirmed and uncreated. Regression: the reply said
+    # "I've put Pizza Party on for 7 anyway" for an event that did not exist.
+    results = [
+        {
+            "status": "needs_confirmation",
+            "reason": "That overlaps “Shift” (6:00 PM–10:00 PM), already on your calendar.",
+        }
+    ]
+    reply = _final_reply("Heads up, but I've put Pizza Party on for 7 anyway.", results)
+    assert "Pizza Party" not in reply
+    assert "Shift" in reply
+
+
+def test_final_reply_prefers_a_real_failure_over_a_pending_one():
+    results = [
+        {"status": "needs_confirmation", "reason": "That overlaps something."},
+        {"status": "failed", "reason": "Google Calendar error: quota exceeded."},
+    ]
+    assert _final_reply("Done!", results) == "Google Calendar error: quota exceeded."
+
+
+def test_final_reply_still_trusts_the_model_when_everything_applied():
+    results = [{"status": "applied"}]
+    assert _final_reply("Booked it for 7.", results) == "Booked it for 7."
