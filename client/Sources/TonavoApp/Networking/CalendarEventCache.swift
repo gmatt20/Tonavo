@@ -25,11 +25,17 @@ final class CalendarEventCache {
         return directory.appendingPathComponent("calendar-event-cache.json")
     }
 
+    /// An empty stored window is treated as a miss, not as "no events here":
+    /// painting it buys nothing (a blank grid already looks identical), and
+    /// refusing it means a bad empty value — from a failed fetch, or from a
+    /// file written by an earlier build — can never suppress a real window.
     func cached(start: Date, end: Date) -> [CalendarEventDTO]? {
-        entries[key(start: start, end: end)]
+        let events = entries[key(start: start, end: end)]
+        return events?.isEmpty == true ? nil : events
     }
 
     func store(_ events: [CalendarEventDTO], start: Date, end: Date) {
+        guard !events.isEmpty else { return }
         entries[key(start: start, end: end)] = events
         persist()
     }

@@ -35,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// currently corresponds to — `nil` whenever the overlay isn't showing
     /// a freshly-applied result (idle, listening, working, or dismissed).
     private var currentHistoryEntryID: UUID?
+    /// The newest calendar-preview fetch — see `refreshCalendarPreview`.
+    private var previewRequestID = UUID()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Restore the saved session before choosing the first window, so
@@ -626,7 +628,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
-            let events = (try? await CalendarAPI.preview(start: start, end: end, accessToken: accessToken)) ?? []
+            // Only a real success may paint or be cached — a failed fetch
+            // must never be mistaken for "this window has no events."
+            guard let events = try? await CalendarAPI.preview(start: start, end: end, accessToken: accessToken)
+            else { return }
             guard self.accountGeneration == generation else { return }
             self.appState.todayEvents = events
             self.eventCache.store(events, start: start, end: end)
@@ -645,14 +650,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let cached = eventCache.cached(start: start, end: end) {
             appState.previewEvents = cached
         }
+        // Rapid view switching leaves earlier windows' fetches in flight;
+        // only the newest request may paint, or a late arrival overwrites
+        // the grid with some previous window's events.
+        let request = UUID()
+        previewRequestID = request
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
-            let events = (try? await CalendarAPI.preview(
+            // Only a real success may paint or be cached — a failed fetch
+            // must never be mistaken for "this window has no events."
+            guard let events = try? await CalendarAPI.preview(
                 start: start, end: end, accessToken: accessToken
-            )) ?? []
+            ) else { return }
             guard self.accountGeneration == generation else { return }
-            self.appState.previewEvents = events
             self.eventCache.store(events, start: start, end: end)
+            guard self.previewRequestID == request else { return }
+            self.appState.previewEvents = events
         }
     }
 
