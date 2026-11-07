@@ -19,11 +19,13 @@ final class OverlayWindowController {
     /// The overlay's resting height — matches what `OverlayView` renders for
     /// a single-line reply. A fresh `show()` always starts here; a longer
     /// reply grows the window from there via `updateHeight`.
-    private let defaultHeight: CGFloat = 96
+    private let defaultHeight: CGFloat = 100
     /// Caps how far the panel grows — like Siri's result card, it makes room
-    /// for a few lines of real content, but a very long reply still
-    /// truncates past this rather than taking over the screen.
-    private let maxHeight: CGFloat = 220
+    /// for real content without taking over the screen. Raised for the
+    /// card layout: the header, a transcript card and a confirm row can all
+    /// be on screen at once, and a conflict explanation runs several lines.
+    /// Too low a cap clips the reply no matter what the text view allows.
+    private let maxHeight: CGFloat = 420
     private var window: NSWindow?
 
     func show() {
@@ -38,7 +40,7 @@ final class OverlayWindowController {
                 )
             )
             let panel = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 400, height: defaultHeight),
+                contentRect: NSRect(x: 0, y: 0, width: 440, height: defaultHeight),
                 styleMask: [.borderless],
                 backing: .buffered,
                 defer: false
