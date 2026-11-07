@@ -46,7 +46,10 @@ struct DashboardView: View {
                     .background(Theme.background)
             }
         }
-        .frame(minWidth: 760, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        // Must agree with the window's own contentMinSize — when this floor
+        // is the higher of the two, the content refuses to shrink and spills
+        // out of the window instead (clipped sidebar, columns off the edge).
+        .frame(minWidth: 680, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
         .sheet(item: $selectedEvent) { event in
             EventDetailSheet(event: event, onDismiss: { selectedEvent = nil })
         }

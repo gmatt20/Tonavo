@@ -21,24 +21,44 @@ struct CalendarHomeView: View {
     @State private var textCommand = ""
     @Environment(\.openURL) private var openURL
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                askBar
+    /// Below this the two columns stop fitting side by side — the schedule's
+    /// own navigation controls need roughly 330pt before the 300pt activity
+    /// column and the padding are accounted for — so they stack instead of
+    /// overflowing the window.
+    private static let twoColumnMinWidth: CGFloat = 720
 
-                HStack(alignment: .top, spacing: 20) {
-                    scheduleColumn
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                    activityColumn
-                        .frame(width: 300, alignment: .topLeading)
+    var body: some View {
+        GeometryReader { proxy in
+            let isNarrow = proxy.size.width < Self.twoColumnMinWidth
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    header
+                    askBar
+                    body(isNarrow: isNarrow)
                 }
+                .padding(32)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .padding(32)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+    }
+
+    @ViewBuilder
+    private func body(isNarrow: Bool) -> some View {
+        if isNarrow {
+            VStack(alignment: .leading, spacing: 20) {
+                scheduleColumn(isNarrow: true)
+                activityColumn
+            }
+        } else {
+            HStack(alignment: .top, spacing: 20) {
+                scheduleColumn(isNarrow: false)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                activityColumn
+                    .frame(width: 300, alignment: .topLeading)
+            }
+        }
     }
 
     // MARK: - Header
@@ -88,24 +108,38 @@ struct CalendarHomeView: View {
 
     // MARK: - Schedule (left column)
 
-    private var scheduleColumn: some View {
+    /// When narrow, the controls move to their own line rather than
+    /// competing with the title for a width that can't hold both.
+    private func scheduleColumn(isNarrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(eyebrowLabel)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.textSecondary)
-                        .tracking(0.8)
-                    Text("Your schedule")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.textPrimary)
+            if isNarrow {
+                VStack(alignment: .leading, spacing: 10) {
+                    scheduleTitle
+                    calendarNavigationControls
                 }
-                Spacer(minLength: 0)
-                calendarNavigationControls
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    scheduleTitle
+                    Spacer(minLength: 0)
+                    calendarNavigationControls
+                }
             }
 
             scheduleCard
         }
+    }
+
+    private var scheduleTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(eyebrowLabel)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+                .tracking(0.8)
+            Text("Your schedule")
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var eyebrowLabel: String {
@@ -137,7 +171,9 @@ struct CalendarHomeView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 200)
+            // A ceiling, not a fixed width, so it compresses instead of
+            // forcing the controls row wider than the window.
+            .frame(maxWidth: 200)
 
             Button {
                 openURL(googleCalendarWebURL)

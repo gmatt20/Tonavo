@@ -67,7 +67,12 @@ final class MainWindowController {
                 defer: false
             )
             win.title = "Tonavo"
-            win.contentMinSize = NSSize(width: 540, height: 600)
+            // The floor the dashboard's collapsed one-column layout actually
+            // supports: the 260pt sidebar plus enough room for the schedule
+            // controls. Below this the content can only overflow, so don't
+            // let the window get there. Keep in step with DashboardView's
+            // own minWidth.
+            win.contentMinSize = NSSize(width: 680, height: 600)
             // Without this, closing the window (red button) triggers AppKit's
             // default extra release on top of the one this `window` property
             // already owns under ARC — the window deallocates out from under

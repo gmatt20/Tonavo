@@ -22,20 +22,41 @@ struct CalendarPreviewDay: Identifiable {
 /// widened to fit every timed event and any highlighted candidate slot,
 /// but never narrower than a sensible working-day default so a quiet day
 /// isn't just two cramped rows.
-private func timelineHourRange(for events: [CalendarEventDTO], slots: [CandidateSlotDTO] = []) -> ClosedRange<Int> {
+///
+/// Starts bound the top of the range and ends bound the bottom, separately:
+/// an end hour must widen the range without ever dragging the top back (an
+/// event ending at midnight reads as hour 0, which as a shared minimum
+/// would restart the timeline at 12 AM). An end on a later day clamps to
+/// the last hour of this one for the same reason.
+func timelineHourRange(for events: [CalendarEventDTO], slots: [CandidateSlotDTO] = []) -> ClosedRange<Int> {
     let calendar = Calendar.current
-    var hours = events.filter { !$0.start.isAllDay }.compactMap { event -> Int? in
+
+    func boundingEndHour(from start: Date, to end: Date) -> Int {
+        calendar.isDate(end, inSameDayAs: start) ? calendar.component(.hour, from: end) : 23
+    }
+
+    let timed = events.filter { !$0.start.isAllDay }
+    var startHours = timed.compactMap { event -> Int? in
         guard let date = event.start.resolvedDate else { return nil }
         return calendar.component(.hour, from: date)
     }
-    hours += slots.flatMap { [calendar.component(.hour, from: $0.start), calendar.component(.hour, from: $0.end)] }
-    let earliest = min(hours.min() ?? 8, 8)
-    let latest = min(max((hours.max() ?? 17) + 1, 18), 23)
+    // Without these, a block is sized by its real duration while the
+    // gridlines behind it are only tall enough to reach its start hour, so
+    // anything long enough is drawn straight out the bottom of the card.
+    var endHours = timed.compactMap { event -> Int? in
+        guard let start = event.start.resolvedDate, let end = event.end.resolvedDate else { return nil }
+        return boundingEndHour(from: start, to: end)
+    }
+    startHours += slots.map { calendar.component(.hour, from: $0.start) }
+    endHours += slots.map { boundingEndHour(from: $0.start, to: $0.end) }
+
+    let earliest = min(startHours.min() ?? 8, 8)
+    let latest = min(max(endHours.max() ?? 18, 18), 23)
     return earliest...latest
 }
 
 /// How far below the timeline's top a block starting at `start` begins, in points.
-private func timelineOffset(for start: Date, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
+func timelineOffset(for start: Date, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
     let calendar = Calendar.current
     let hour = Double(calendar.component(.hour, from: start))
     let minute = Double(calendar.component(.minute, from: start))
@@ -43,7 +64,7 @@ private func timelineOffset(for start: Date, hourRange: ClosedRange<Int>, hourHe
     return max(0, CGFloat(hoursFromTop) * hourHeight)
 }
 
-private func timelineOffset(for event: CalendarEventDTO, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
+func timelineOffset(for event: CalendarEventDTO, hourRange: ClosedRange<Int>, hourHeight: CGFloat) -> CGFloat {
     guard let start = event.start.resolvedDate else { return 0 }
     return timelineOffset(for: start, hourRange: hourRange, hourHeight: hourHeight)
 }
@@ -61,6 +82,27 @@ private func timelineHeight(for event: CalendarEventDTO, hourHeight: CGFloat) ->
         return hourHeight * 0.5
     }
     return timelineHeight(from: start, to: end, hourHeight: hourHeight)
+}
+
+/// The same height, capped so the block can never be drawn past the last
+/// gridline. The range above already fits same-day events; this is what
+/// holds for the ones it can't stretch to cover (an event running into
+/// tomorrow), which would otherwise spill out of the card.
+func timelineBlockHeight(
+    from start: Date, to end: Date, hourRange: ClosedRange<Int>, hourHeight: CGFloat
+) -> CGFloat {
+    let remaining = CGFloat(hourRange.count) * hourHeight
+        - timelineOffset(for: start, hourRange: hourRange, hourHeight: hourHeight)
+    return min(timelineHeight(from: start, to: end, hourHeight: hourHeight), max(remaining, 0))
+}
+
+func timelineBlockHeight(
+    for event: CalendarEventDTO, hourRange: ClosedRange<Int>, hourHeight: CGFloat
+) -> CGFloat {
+    guard let start = event.start.resolvedDate, let end = event.end.resolvedDate else {
+        return hourHeight * 0.5
+    }
+    return timelineBlockHeight(from: start, to: end, hourRange: hourRange, hourHeight: hourHeight)
 }
 
 /// The hour-row background shared by Day and Week — a label and a
@@ -210,14 +252,22 @@ struct CalendarDayTimeline: View {
                 ForEach(Array(timedEvents.enumerated()), id: \.element.id) { index, event in
                     TimelineEventBlock(event: event, accentColor: timelineAccentColor(for: index))
                         .padding(.leading, TimelineGridlines.labelWidth + 6)
-                        .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
+                        .frame(
+                            height: timelineBlockHeight(for: event, hourRange: hourRange, hourHeight: hourHeight),
+                            alignment: .top
+                        )
                         .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
                         .onTapGesture { onSelectEvent(event) }
                 }
                 ForEach(highlightedSlots) { slot in
                     TimelineHighlightBlock(slot: slot)
                         .padding(.leading, TimelineGridlines.labelWidth + 6)
-                        .frame(height: timelineHeight(from: slot.start, to: slot.end, hourHeight: hourHeight), alignment: .top)
+                        .frame(
+                            height: timelineBlockHeight(
+                                from: slot.start, to: slot.end, hourRange: hourRange, hourHeight: hourHeight
+                            ),
+                            alignment: .top
+                        )
                         .offset(y: timelineOffset(for: slot.start, hourRange: hourRange, hourHeight: hourHeight))
                 }
             }
@@ -282,13 +332,23 @@ struct CalendarWeekTimeline: View {
                                 Array(day.events.filter { !$0.start.isAllDay }.enumerated()), id: \.element.id
                             ) { index, event in
                                 TimelineEventBlock(event: event, accentColor: timelineAccentColor(for: index))
-                                    .frame(height: timelineHeight(for: event, hourHeight: hourHeight), alignment: .top)
+                                    .frame(
+                                        height: timelineBlockHeight(
+                                            for: event, hourRange: hourRange, hourHeight: hourHeight
+                                        ),
+                                        alignment: .top
+                                    )
                                     .offset(y: timelineOffset(for: event, hourRange: hourRange, hourHeight: hourHeight))
                                     .onTapGesture { onSelectEvent(event) }
                             }
                             ForEach(highlightedSlots(on: day)) { slot in
                                 TimelineHighlightBlock(slot: slot)
-                                    .frame(height: timelineHeight(from: slot.start, to: slot.end, hourHeight: hourHeight), alignment: .top)
+                                    .frame(
+                                        height: timelineBlockHeight(
+                                            from: slot.start, to: slot.end, hourRange: hourRange, hourHeight: hourHeight
+                                        ),
+                                        alignment: .top
+                                    )
                                     .offset(y: timelineOffset(for: slot.start, hourRange: hourRange, hourHeight: hourHeight))
                             }
                         }
