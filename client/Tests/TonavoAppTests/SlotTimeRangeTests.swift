@@ -45,3 +45,39 @@ struct SlotTimeRangeTests {
         #expect(text == "9 – 11 AM")
     }
 }
+
+struct SlotDayLabelTests {
+    private static let utc = TimeZone(identifier: "UTC")!
+
+    private static func day(_ d: Int, hour: Int = 12) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        return calendar.date(from: DateComponents(year: 2026, month: 11, day: d, hour: hour))!
+    }
+
+    @Test func todayReadsAsToday() {
+        #expect(slotDayLabel(Self.day(7, hour: 22), timeZone: Self.utc, now: Self.day(7)) == "Today")
+    }
+
+    @Test func thenextDayReadsAsTomorrow() {
+        #expect(slotDayLabel(Self.day(8, hour: 1), timeZone: Self.utc, now: Self.day(7)) == "Tomorrow")
+    }
+
+    @Test func furtherOutStatesTheActualDate() {
+        let label = slotDayLabel(Self.day(12), timeZone: Self.utc, now: Self.day(7))
+        #expect(label != "Today" && label != "Tomorrow")
+        #expect(label.contains("12"))
+    }
+
+    @Test func lateTonightIsStillTodayNotTomorrow() {
+        // 11:30pm is the same day as 9am, however close midnight is.
+        #expect(slotDayLabel(Self.day(7, hour: 23), timeZone: Self.utc, now: Self.day(7, hour: 9)) == "Today")
+    }
+
+    @Test func theDayIsJudgedInTheGivenZoneNotTheMachines() {
+        // 03:00 UTC on Nov 8 is still the evening of Nov 7 in New York.
+        let newYork = TimeZone(identifier: "America/New_York")!
+        let label = slotDayLabel(Self.day(8, hour: 3), timeZone: newYork, now: Self.day(7, hour: 20))
+        #expect(label == "Today")
+    }
+}

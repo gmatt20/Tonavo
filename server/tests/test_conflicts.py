@@ -9,6 +9,7 @@ from app.calendar.conflicts import (
     MAX_OCCURRENCES,
     describe_clashes,
     expand_occurrences,
+    is_negotiable,
     overlapping_events,
 )
 
@@ -162,3 +163,45 @@ def test_several_clashing_occurrences_read_as_a_count_not_a_fraction():
     assert "3 occurrences clash" in reason
     assert "Dentist" in reason
     assert " of " not in reason
+
+
+# --- Fixed vs negotiable --------------------------------------------------
+
+
+def test_a_solo_one_off_is_something_tonavo_can_offer_to_move():
+    assert is_negotiable(_event("a", BASE, BASE + timedelta(hours=1)))
+
+
+def test_an_event_with_other_people_on_it_stays_fixed():
+    # Moving it is a social act, not a scheduling one.
+    event = _event(
+        "a", BASE, BASE + timedelta(hours=1),
+        attendees=[{"self": True}, {"email": "them@example.com"}],
+    )
+    assert not is_negotiable(event)
+
+
+def test_your_own_attendance_alone_does_not_make_it_fixed():
+    event = _event("a", BASE, BASE + timedelta(hours=1), attendees=[{"self": True}])
+    assert is_negotiable(event)
+
+
+def test_an_occurrence_of_a_series_stays_fixed():
+    # Moving one raises what to do about the rest; don't offer casually.
+    event = _event("a", BASE, BASE + timedelta(hours=1), recurringEventId="series_1")
+    assert not is_negotiable(event)
+
+
+def test_the_reason_offers_to_move_a_block_the_user_set_for_themselves():
+    solo = [_event("a", BASE, BASE + timedelta(hours=1), summary="Focus time")]
+    assert "move that instead" in describe_clashes(solo)
+
+
+def test_the_reason_does_not_offer_to_move_someone_elses_meeting():
+    shared = [
+        _event(
+            "a", BASE, BASE + timedelta(hours=1), summary="Standup",
+            attendees=[{"email": "them@example.com"}],
+        )
+    ]
+    assert "move that instead" not in describe_clashes(shared)

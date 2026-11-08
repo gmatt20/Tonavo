@@ -155,10 +155,13 @@ struct OverlayView: View {
                 } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(slotDay(slot))
+                            // The time leads: when every opening is on the
+                            // same day, repeating the date on each row is
+                            // the only thing that isn't telling you anything.
+                            Text(slotTimeRange(slot))
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                                 .foregroundStyle(Theme.textPrimary)
-                            Text(slotTimeRange(slot))
+                            Text(slotDay(slot))
                                 .font(.system(size: 11, design: .rounded))
                                 .foregroundStyle(Theme.textPrimary.opacity(0.6))
                         }
@@ -189,9 +192,7 @@ struct OverlayView: View {
     }
 
     private func slotDay(_ slot: CandidateSlotDTO) -> String {
-        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day()
-        style.timeZone = slotTimeZone
-        return slot.start.formatted(style)
+        slotDayLabel(slot.start, timeZone: slotTimeZone)
     }
 
     private func slotTimeRange(_ slot: CandidateSlotDTO) -> String {
@@ -236,6 +237,22 @@ struct OverlayView: View {
         default: nil
         }
     }
+}
+
+/// "Today" and "Tomorrow" rather than a full date — openings are nearly
+/// always same-day, where the weekday and month are the part the reader
+/// already knows. Anything further out states the date properly.
+func slotDayLabel(_ date: Date, timeZone: TimeZone, now: Date = Date()) -> String {
+    var calendar = Calendar.current
+    calendar.timeZone = timeZone
+    if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+    if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+       calendar.isDate(date, inSameDayAs: tomorrow) {
+        return "Tomorrow"
+    }
+    var style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+    style.timeZone = timeZone
+    return date.formatted(style)
 }
 
 /// "2 – 4 PM" rather than "2:00 PM – 4:00 PM": a whole hour needs no

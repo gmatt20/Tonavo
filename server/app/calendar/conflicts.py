@@ -41,6 +41,22 @@ def _is_a_real_commitment(event: dict) -> bool:
     return True
 
 
+def is_negotiable(event: dict) -> bool:
+    """Whether this is something Tonavo could reasonably offer to move.
+
+    Nothing here is certainty — it's the difference between a commitment
+    that involves other people and a block the user made for themselves.
+    Anyone else on the invite makes moving it a social act, not a
+    scheduling one, and an occurrence of a repeating series can't be moved
+    without raising what to do about the rest of the series. Both stay
+    fixed; a solo one-off is fair to offer.
+    """
+    attendees = event.get("attendees") or []
+    if any(not attendee.get("self") for attendee in attendees):
+        return False
+    return not event.get("recurringEventId")
+
+
 def event_interval(event: dict) -> tuple[datetime, datetime] | None:
     start = _event_time(event.get("start"))
     end = _event_time(event.get("end"))
@@ -158,6 +174,13 @@ def describe_clashes(
         )
 
     if len(clashes) == 1:
+        if is_negotiable(first):
+            # Worth saying out loud: the user may not remember this is
+            # just their own block, and moving it is the better answer.
+            return (
+                f"That overlaps “{title}”{when}. Nothing's booked yet — "
+                "confirm to double up, or say the word and I'll move that instead."
+            )
         return f"That overlaps “{title}”{when}, already on your calendar." + nudge
     others = len(clashes) - 1
     plural = "event" if others == 1 else "events"
