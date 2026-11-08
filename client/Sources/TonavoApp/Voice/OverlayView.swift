@@ -37,7 +37,7 @@ struct OverlayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if !model.transcript.isEmpty {
+            if showsTranscript {
                 transcriptCard
             }
             if !model.candidateSlots.isEmpty {
@@ -102,6 +102,18 @@ struct OverlayView: View {
     }
 
     // MARK: - What you said
+
+    /// Only while Tonavo is still listening or working. Live, it's the
+    /// proof it heard you correctly — the one place a Deepgram mishearing
+    /// is catchable. Once there's an answer the answer is the content, and
+    /// repeating the question back just crowds it.
+    private var showsTranscript: Bool {
+        guard !model.transcript.isEmpty else { return false }
+        switch model.state {
+        case .result, .error: return false
+        default: return true
+        }
+    }
 
     private var transcriptCard: some View {
         VStack(alignment: .leading, spacing: 6) {

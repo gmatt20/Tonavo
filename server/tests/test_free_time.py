@@ -122,3 +122,43 @@ def test_no_alternatives_when_the_rest_of_the_day_is_full():
         DAY.replace(hour=19), DAY.replace(hour=20), [booked_solid], now=DAY.replace(hour=13)
     )
     assert slots == []
+
+
+def test_alternatives_are_never_in_the_middle_of_the_night():
+    # Reported: an 8pm request clashing with a 6-10pm shift came back
+    # offering 12-1 AM, which is free but not an alternative anyone wants.
+    slots = find_alternative_slots(
+        DAY.replace(hour=20),
+        DAY.replace(hour=21),
+        [_busy("shift", 18, 22)],
+        now=DAY.replace(hour=1),
+    )
+    assert slots
+    for slot in slots:
+        assert 7 <= slot["start"].hour
+        assert slot["end"].hour <= 23 or slot["end"].hour == 0
+
+
+def test_alternatives_land_next_to_the_requested_time_not_the_start_of_the_day():
+    # The free stretch runs 7am-6pm, but against an 8pm request the useful
+    # offer out of it is 5pm, not 7am.
+    slots = find_alternative_slots(
+        DAY.replace(hour=20),
+        DAY.replace(hour=21),
+        [_busy("shift", 18, 22)],
+        now=DAY.replace(hour=1),
+    )
+    starts = {slot["start"] for slot in slots}
+    assert DAY.replace(hour=22) in starts, "the hour right after the shift"
+    assert DAY.replace(hour=17) in starts, "the hour right before the shift"
+    assert DAY.replace(hour=7) not in starts
+
+
+def test_the_closest_alternative_is_offered_first():
+    slots = find_alternative_slots(
+        DAY.replace(hour=20),
+        DAY.replace(hour=21),
+        [_busy("shift", 18, 22)],
+        now=DAY.replace(hour=1),
+    )
+    assert slots[0]["start"] == DAY.replace(hour=22)
