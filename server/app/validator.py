@@ -74,7 +74,7 @@ class ActionValidator:
         return [self.validate(a, existing_event_ids, events) for a in actions]
 
 
-def _proposed_interval(action: Action, events: list[dict]) -> tuple[datetime, datetime] | None:
+def proposed_interval(action: Action, events: list[dict]) -> tuple[datetime, datetime] | None:
     """When the action would actually occupy the calendar. An update may
     move only one edge, so the side it leaves alone is read back off the
     event being moved rather than guessed.
@@ -104,7 +104,7 @@ def _clashes_for(action: Action, events: list[dict]) -> tuple[list[dict], int, b
     its occurrences collide, and whether it repeats at all — a repeating
     event is usually fine on most dates and wrong on a few.
     """
-    interval = _proposed_interval(action, events)
+    interval = proposed_interval(action, events)
     if interval is None:
         return ([], 0, False)
     horizon = latest_event_end(events)

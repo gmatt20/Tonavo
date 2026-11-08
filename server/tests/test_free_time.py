@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.calendar.free_time import find_candidate_slots
 
@@ -56,3 +56,69 @@ def test_invalid_window_or_duration_returns_nothing():
     assert find_candidate_slots(SIX_PM, NOON, 30, []) == []
     assert find_candidate_slots(NOON, SIX_PM, 0, []) == []
     assert find_candidate_slots(NOON, SIX_PM, -15, []) == []
+
+
+# --- Alternatives offered when something clashes --------------------------
+
+from app.calendar.free_time import find_alternative_slots  # noqa: E402
+
+DAY = datetime(2026, 11, 7, tzinfo=timezone.utc)
+
+
+def _busy(event_id, start_hour, end_hour):
+    return {
+        "id": event_id,
+        "summary": "Shift",
+        "start": {"dateTime": DAY.replace(hour=start_hour).isoformat()},
+        "end": {"dateTime": DAY.replace(hour=end_hour).isoformat()},
+    }
+
+
+def test_alternatives_are_offered_around_the_thing_that_clashed():
+    # Wanted 7-8pm, but a shift runs 6-10pm: the openings must avoid it.
+    slots = find_alternative_slots(
+        DAY.replace(hour=19),
+        DAY.replace(hour=20),
+        [_busy("shift", 18, 22)],
+        now=DAY.replace(hour=14),
+    )
+    assert slots
+    for slot in slots:
+        assert slot["end"] <= DAY.replace(hour=18) or slot["start"] >= DAY.replace(hour=22)
+
+
+def test_alternatives_never_land_in_the_past():
+    slots = find_alternative_slots(
+        DAY.replace(hour=19),
+        DAY.replace(hour=20),
+        [_busy("shift", 18, 22)],
+        now=DAY.replace(hour=14),
+    )
+    assert all(slot["start"] >= DAY.replace(hour=14) for slot in slots)
+
+
+def test_the_event_being_moved_does_not_block_its_own_alternatives():
+    # Without ignoring itself, a 2-3pm event occupies the only gap it
+    # could move into and we would offer nothing.
+    events = [_busy("moving", 14, 15), _busy("shift", 15, 23)]
+    slots = find_alternative_slots(
+        DAY.replace(hour=16),
+        DAY.replace(hour=17),
+        events,
+        now=DAY.replace(hour=13),
+        ignoring_event_id="moving",
+    )
+    assert slots
+
+
+def test_no_alternatives_when_the_rest_of_the_day_is_full():
+    booked_solid = {
+        "id": "all",
+        "summary": "Shift",
+        "start": {"dateTime": DAY.replace(hour=13).isoformat()},
+        "end": {"dateTime": (DAY + timedelta(days=1)).isoformat()},
+    }
+    slots = find_alternative_slots(
+        DAY.replace(hour=19), DAY.replace(hour=20), [booked_solid], now=DAY.replace(hour=13)
+    )
+    assert slots == []

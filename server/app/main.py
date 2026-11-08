@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from app.auth.dependencies import current_user
 from app.auth.supabase import verify_session
 from app.calendar.context import fetch_calendar_context
-from app.calendar.free_time import find_candidate_slots
+from app.calendar.free_time import find_alternative_slots, find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
@@ -24,7 +24,7 @@ from app.routes.speak import router as speak_router
 from app.schemas.actions import Action, ActionType, BlockTime, CreateEvent, DeleteEvent, FindFreeTime, QuerySchedule, UpdateEvent
 from app.stt.deepgram import DeepgramTranscriber
 from app.tts.deepgram import DeepgramSpeaker
-from app.validator import ActionValidator, ValidatedAction, ValidationStatus
+from app.validator import ActionValidator, ValidatedAction, ValidationStatus, proposed_interval
 
 logger = logging.getLogger("tonavo")
 
@@ -70,6 +70,10 @@ async def _apply_validated(
     slots attached (`events` is the same already-fetched calendar context
     used for intent grounding), so the client can highlight them on the
     grid instead of only speaking them in the reply.
+
+    Anything held back for a conflict gets the same treatment, for the same
+    reason: saying "that's taken" is only half an answer, and the slots ride
+    the field the client already renders as a picker.
     """
     results = []
     for v in validated:
@@ -85,11 +89,39 @@ async def _apply_validated(
         elif v.status == ValidationStatus.OK and isinstance(v.action, FindFreeTime):
             slots = find_candidate_slots(v.action.window_start, v.action.window_end, v.action.duration_minutes, events)
             if slots:
-                result["candidate_slots"] = [
-                    {"start": slot["start"].isoformat(), "end": slot["end"].isoformat()} for slot in slots
-                ]
+                result["candidate_slots"] = _slot_payload(slots)
+        elif v.status == ValidationStatus.NEEDS_CONFIRMATION:
+            slots = _alternatives_for(v.action, events)
+            if slots:
+                result["candidate_slots"] = _slot_payload(slots)
         results.append(result)
     return results
+
+
+def _slot_payload(slots: list[dict]) -> list[dict]:
+    return [{"start": slot["start"].isoformat(), "end": slot["end"].isoformat()} for slot in slots]
+
+
+def _alternatives_for(action: Action, events: list[dict]) -> list[dict]:
+    """Other times that would work for an action that clashed.
+
+    Skipped for a repeating event: the openings here are all on one day,
+    and moving a single occurrence of a series is a different decision from
+    moving the series, so offering one-day slots would quietly suggest the
+    wrong thing.
+    """
+    if isinstance(action, (CreateEvent, BlockTime)) and action.event.recurrence is not None:
+        return []
+    interval = proposed_interval(action, events)
+    if interval is None:
+        return []
+    return find_alternative_slots(
+        interval[0],
+        interval[1],
+        events,
+        now=datetime.now(timezone.utc),
+        ignoring_event_id=action.event_id if isinstance(action, UpdateEvent) else None,
+    )
 
 
 def _final_reply(model_reply: str, results: list[dict]) -> str:

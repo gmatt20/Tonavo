@@ -291,3 +291,60 @@ def test_final_reply_prefers_a_real_failure_over_a_pending_one():
 def test_final_reply_still_trusts_the_model_when_everything_applied():
     results = [{"status": "applied"}]
     assert _final_reply("Booked it for 7.", results) == "Booked it for 7."
+
+
+def _calendar_event(event_id, start, end, summary="Shift"):
+    return {
+        "id": event_id,
+        "summary": summary,
+        "start": {"dateTime": start.isoformat()},
+        "end": {"dateTime": end.isoformat()},
+    }
+
+
+async def test_a_conflict_offers_other_times_instead_of_only_saying_no():
+    # Saying "that's taken" is half an answer; the client renders these as
+    # a tappable picker off the same candidate_slots field free-time uses.
+    soon = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    shift = _calendar_event("shift", soon, soon + timedelta(hours=2))
+    action = CreateEvent(
+        confidence=0.95,
+        event=EventDetails(title="Pizza Party", start=soon, end=soon + timedelta(hours=1)),
+    )
+    validated = [
+        ValidatedAction(
+            action=action, status=ValidationStatus.NEEDS_CONFIRMATION, reason="That overlaps “Shift”."
+        )
+    ]
+
+    results = await _apply_validated(calendar=None, validated=validated, events=[shift])
+
+    assert results[0]["status"] == "needs_confirmation"
+    assert results[0].get("candidate_slots"), "a conflict should propose other times"
+    shift_start, shift_end = soon, soon + timedelta(hours=2)
+    for slot in results[0]["candidate_slots"]:
+        start = datetime.fromisoformat(slot["start"])
+        end = datetime.fromisoformat(slot["end"])
+        assert start >= shift_end or end <= shift_start, "an alternative must avoid the clash"
+
+
+async def test_a_repeating_conflict_does_not_propose_single_day_slots():
+    # One day's openings would quietly suggest moving just one occurrence.
+    soon = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    shift = _calendar_event("shift", soon, soon + timedelta(hours=2))
+    action = CreateEvent(
+        confidence=0.95,
+        event=EventDetails(
+            title="Weekly sync",
+            start=soon,
+            end=soon + timedelta(hours=1),
+            recurrence="RRULE:FREQ=WEEKLY;COUNT=4",
+        ),
+    )
+    validated = [
+        ValidatedAction(action=action, status=ValidationStatus.NEEDS_CONFIRMATION, reason="Clash.")
+    ]
+
+    results = await _apply_validated(calendar=None, validated=validated, events=[shift])
+
+    assert "candidate_slots" not in results[0]

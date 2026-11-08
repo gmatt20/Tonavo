@@ -46,6 +46,38 @@ def find_candidate_slots(
     return slots[:MAX_CANDIDATE_SLOTS]
 
 
+def find_alternative_slots(
+    start: datetime,
+    end: datetime,
+    events: list[dict],
+    *,
+    now: datetime,
+    ignoring_event_id: str | None = None,
+) -> list[dict]:
+    """Openings on the same day, long enough for something that just
+    clashed — so a conflict can offer a way forward instead of only saying
+    no. Searched from now rather than midnight, because a slot that has
+    already passed is not an alternative.
+
+    `ignoring_event_id` drops the event being moved, which would otherwise
+    block every alternative by sitting in its own way.
+    """
+    duration_minutes = int((end - start).total_seconds() // 60)
+    if duration_minutes <= 0:
+        return []
+
+    day_start = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day_start + timedelta(days=1)
+    window_start = max(day_start, now.astimezone(start.tzinfo) if start.tzinfo else now)
+    if day_end - window_start < timedelta(minutes=duration_minutes):
+        return []
+
+    searchable = events
+    if ignoring_event_id is not None:
+        searchable = [event for event in events if event.get("id") != ignoring_event_id]
+    return find_candidate_slots(window_start, day_end, duration_minutes, searchable)
+
+
 def _event_span(event: dict) -> tuple[datetime | None, datetime | None]:
     return _parse_timed(event.get("start", {})), _parse_timed(event.get("end", {}))
 
