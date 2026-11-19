@@ -1,0 +1,182 @@
+"""The accuracy scorer is the yardstick every prompt/model change is measured
+against, so it is tested like production logic: a lenient bug here would hide
+a regression, and an over-strict one would manufacture false failures.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+from app.intent.accuracy import score_case
+from app.schemas.actions import (
+    BlockTime,
+    CreateEvent,
+    DeleteEvent,
+    EventDetails,
+    FindFreeTime,
+    QuerySchedule,
+    UpdateEvent,
+)
+
+NOW = datetime(2026, 11, 16, 15, 0, tzinfo=timezone.utc)
+LATER = NOW + timedelta(hours=1)
+
+
+def test_an_exact_match_passes():
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW, new_end=LATER)
+    result = score_case(
+        [{"type": "update_event", "event_id": "evt_1", "new_start": NOW, "new_end": LATER}],
+        [action],
+    )
+    assert result.passed
+
+
+def test_the_wrong_target_event_fails():
+    action = UpdateEvent(confidence=0.9, event_id="evt_2", new_start=NOW, new_end=LATER)
+    result = score_case([{"type": "update_event", "event_id": "evt_1", "new_start": NOW}], [action])
+    assert not result.passed
+
+
+def test_a_wrong_resolved_time_fails():
+    action = UpdateEvent(
+        confidence=0.9, event_id="evt_1", new_start=NOW + timedelta(hours=1), new_end=LATER + timedelta(hours=1)
+    )
+    result = score_case([{"type": "update_event", "event_id": "evt_1", "new_start": NOW}], [action])
+    assert not result.passed
+
+
+def test_a_time_within_a_minute_still_matches():
+    action = UpdateEvent(
+        confidence=0.9, event_id="evt_1", new_start=NOW + timedelta(seconds=30), new_end=LATER
+    )
+    result = score_case([{"type": "update_event", "event_id": "evt_1", "new_start": NOW}], [action])
+    assert result.passed
+
+
+def test_a_move_without_new_end_still_matches():
+    # The server preserves the event's own duration when only new_start is set,
+    # so this is a correct move even though new_end is absent.
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW)
+    result = score_case(
+        [{"type": "update_event", "event_id": "evt_1", "new_start": NOW, "new_end": LATER}],
+        [action],
+    )
+    assert result.passed
+
+
+def test_create_titles_match_loosely():
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Dentist Appointment", start=NOW, end=LATER))
+    result = score_case(
+        [{"type": "create_event", "title": "Dentist", "start": NOW, "end": LATER}], [action]
+    )
+    assert result.passed
+
+
+def test_block_time_satisfies_an_expected_create():
+    # Both are the same calendar write; the label alone shouldn't fail a case.
+    action = BlockTime(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
+    result = score_case(
+        [{"type": "create_event", "title": "Focus time", "start": NOW, "end": LATER}], [action]
+    )
+    assert result.passed
+
+
+def test_recurrence_matches_ignoring_order_and_count():
+    action = CreateEvent(
+        confidence=0.9,
+        event=EventDetails(
+            title="Gym", start=NOW, end=LATER, recurrence="RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TH,TU"
+        ),
+    )
+    result = score_case(
+        [{
+            "type": "create_event", "title": "Gym", "start": NOW, "end": LATER,
+            "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=TU,TH",
+        }],
+        [action],
+    )
+    assert result.passed
+
+
+def test_a_missing_recurrence_fails():
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Gym", start=NOW, end=LATER))
+    result = score_case(
+        [{
+            "type": "create_event", "title": "Gym", "start": NOW, "end": LATER,
+            "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=TU,TH",
+        }],
+        [action],
+    )
+    assert not result.passed
+
+
+def test_a_query_window_containing_the_anchor_within_span_passes():
+    action = QuerySchedule(confidence=0.9, window_start=NOW, window_end=NOW + timedelta(days=1))
+    result = score_case(
+        [{"type": "query_schedule", "contains": [NOW + timedelta(hours=3)], "max_span_days": 1}], [action]
+    )
+    assert result.passed
+
+
+def test_a_query_window_that_is_too_wide_fails():
+    action = QuerySchedule(confidence=0.9, window_start=NOW, window_end=NOW + timedelta(days=30))
+    result = score_case([{"type": "query_schedule", "contains": [NOW], "max_span_days": 1}], [action])
+    assert not result.passed
+
+
+def test_a_query_window_that_misses_the_anchor_fails():
+    action = QuerySchedule(confidence=0.9, window_start=NOW, window_end=NOW + timedelta(days=1))
+    result = score_case(
+        [{"type": "query_schedule", "contains": [NOW + timedelta(days=3)], "max_span_days": 5}], [action]
+    )
+    assert not result.passed
+
+
+def test_find_free_time_checks_duration():
+    action = FindFreeTime(
+        confidence=0.9, window_start=NOW, window_end=NOW + timedelta(days=1), duration_minutes=30
+    )
+    result = score_case(
+        [{"type": "find_free_time", "contains": [NOW], "max_span_days": 1, "duration_minutes": 60}],
+        [action],
+    )
+    assert not result.passed
+
+
+def test_an_extra_unexpected_action_fails():
+    expected = [{"type": "delete_event", "event_id": "evt_1"}]
+    produced = [
+        DeleteEvent(confidence=0.9, event_id="evt_1"),
+        DeleteEvent(confidence=0.9, event_id="evt_2"),
+    ]
+    result = score_case(expected, produced)
+    assert not result.passed
+    assert result.unmatched_produced == 1
+
+
+def test_a_missing_expected_action_fails():
+    assert not score_case([{"type": "delete_event", "event_id": "evt_1"}], []).passed
+
+
+def test_multiple_actions_match_regardless_of_order():
+    first = DeleteEvent(confidence=0.9, event_id="evt_1")
+    second = DeleteEvent(confidence=0.9, event_id="evt_2")
+    result = score_case(
+        [{"type": "delete_event", "event_id": "evt_1"}, {"type": "delete_event", "event_id": "evt_2"}],
+        [second, first],
+    )
+    assert result.passed
+
+
+def test_doing_nothing_satisfies_an_ambiguous_case():
+    assert score_case([], [], expect_ambiguous=True).passed
+
+
+def test_a_flagged_action_satisfies_an_ambiguous_case():
+    action = UpdateEvent(
+        confidence=0.3, event_id="evt_1", new_start=NOW, ambiguous=True, ambiguity_reason="two 1:1s"
+    )
+    assert score_case([], [action], expect_ambiguous=True).passed
+
+
+def test_confidently_acting_on_an_ambiguous_reference_fails():
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW)
+    assert not score_case([], [action], expect_ambiguous=True).passed
