@@ -13,6 +13,17 @@ private struct ConfirmPayload: Encodable {
     let action: [String: JSONValue]
 }
 
+
+private struct ApplyPlanPayload: Encodable {
+    struct Block: Encodable {
+        let title: String
+        let start: Date
+        let end: Date
+    }
+
+    let blocks: [Block]
+}
+
 /// What the server reports after reversing a previously applied action —
 /// see server/app/routes/actions.py's POST /actions/undo.
 struct UndoResultDTO: Decodable {
@@ -37,6 +48,27 @@ enum ActionsAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(ConfirmPayload(action: action))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw ServerAPIError.requestFailed(status: (response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return try JSONDecoder().decode(ConfirmResultDTO.self, from: data)
+    }
+
+    /// Books a whole proposed week as one unit — see
+    /// server/app/routes/actions.py's POST /actions/apply-plan. Returns the
+    /// single undo that removes every block it created.
+    static func applyPlan(_ blocks: [ProposedBlockDTO], accessToken: String) async throws -> ConfirmResultDTO {
+        var request = URLRequest(url: ServerConfig.httpBaseURL.appendingPathComponent("actions/apply-plan"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        request.httpBody = try encoder.encode(ApplyPlanPayload(
+            blocks: blocks.map { ApplyPlanPayload.Block(title: $0.title, start: $0.start, end: $0.end) }
+        ))
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

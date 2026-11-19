@@ -27,6 +27,8 @@ struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     var onDismiss: () -> Void
     var onConfirm: () -> Void
+    /// Accepts a proposed plan, booking every ghost block as one unit.
+    var onAcceptPlan: () -> Void = {}
     var onUndo: () -> Void = {}
     /// Picks one of the offered openings — handled by submitting it as an
     /// ordinary follow-up command, so it resolves through the same pipeline
@@ -40,10 +42,13 @@ struct OverlayView: View {
             if showsTranscript {
                 transcriptCard
             }
+            if !model.proposedBlocks.isEmpty {
+                planHint
+            }
             if !model.candidateSlots.isEmpty {
                 slotPicker
             }
-            if !model.pendingConfirmations.isEmpty || !model.pendingUndo.isEmpty {
+            if !model.proposedBlocks.isEmpty || !model.pendingConfirmations.isEmpty || !model.pendingUndo.isEmpty {
                 footerActions
             }
         }
@@ -202,7 +207,12 @@ struct OverlayView: View {
     /// genuinely needs the user to decide something.
     private var footerActions: some View {
         HStack(spacing: 8) {
-            if !model.pendingConfirmations.isEmpty {
+            if !model.proposedBlocks.isEmpty {
+                Button("Dismiss", action: onDismiss)
+                    .buttonStyle(OverlayActionStyle(prominent: false))
+                Button("Accept plan", action: onAcceptPlan)
+                    .buttonStyle(OverlayActionStyle(prominent: true))
+            } else if !model.pendingConfirmations.isEmpty {
                 Button("Cancel", action: onDismiss)
                     .buttonStyle(OverlayActionStyle(prominent: false))
                 Button("Confirm", action: onConfirm)
@@ -212,6 +222,15 @@ struct OverlayView: View {
                     .buttonStyle(OverlayActionStyle(prominent: false))
             }
         }
+    }
+
+    /// The plan's blocks are drawn on the Dashboard behind the overlay; here
+    /// it just says they're ready and that voice can still adjust them.
+    private var planHint: some View {
+        Text("\(model.proposedBlocks.count) blocks ready for your week — adjust by voice, or accept.")
+            .font(.system(size: 11, design: .rounded))
+            .foregroundStyle(Theme.textPrimary.opacity(0.6))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - State copy

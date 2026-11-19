@@ -34,6 +34,10 @@ final class OverlayModel: ObservableObject {
     /// to pick rather than only highlighted on the Dashboard grid behind
     /// the overlay — the user is looking here, not there.
     @Published var candidateSlots: [CandidateSlotDTO] = []
+    /// Blocks the planner proposed for a plan_week command, shown in the
+    /// overlay as an accept/adjust affordance and painted as ghost blocks on
+    /// the Dashboard behind it. Empty except right after a plan is proposed.
+    @Published var proposedBlocks: [ProposedBlockDTO] = []
     /// The user's own timezone, so a slot shows the time they'd actually
     /// turn up at. Mirrors `AppState.effectiveTimeZoneIdentifier`, which
     /// may be an explicit Settings override rather than the system zone.

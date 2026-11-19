@@ -13,6 +13,9 @@ final class OverlayWindowController {
     /// Fired when the user taps Confirm on a pending destructive/ambiguous
     /// action — actually applying it is the caller's job.
     var onConfirmRequested: (() -> Void)?
+    /// Fired when the user accepts a proposed plan — booking every ghost
+    /// block as one unit is the caller's job.
+    var onAcceptPlanRequested: (() -> Void)?
     /// Fired when the user taps Undo on a just-applied action — reversing
     /// it is the caller's job.
     var onUndoRequested: (() -> Void)?
@@ -38,6 +41,7 @@ final class OverlayWindowController {
                     model: model,
                     onDismiss: { [weak self] in self?.onDismissRequested?() },
                     onConfirm: { [weak self] in self?.onConfirmRequested?() },
+                    onAcceptPlan: { [weak self] in self?.onAcceptPlanRequested?() },
                     onUndo: { [weak self] in self?.onUndoRequested?() },
                     onSelectSlot: { [weak self] slot in self?.onSlotSelected?(slot) },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }

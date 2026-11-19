@@ -28,7 +28,9 @@ struct CalendarPreviewDay: Identifiable {
 /// event ending at midnight reads as hour 0, which as a shared minimum
 /// would restart the timeline at 12 AM). An end on a later day clamps to
 /// the last hour of this one for the same reason.
-func timelineHourRange(for events: [CalendarEventDTO], slots: [CandidateSlotDTO] = []) -> ClosedRange<Int> {
+func timelineHourRange(
+    for events: [CalendarEventDTO], slots: [CandidateSlotDTO] = [], ghosts: [ProposedBlockDTO] = []
+) -> ClosedRange<Int> {
     let calendar = Calendar.current
 
     func boundingEndHour(from start: Date, to end: Date) -> Int {
@@ -49,6 +51,8 @@ func timelineHourRange(for events: [CalendarEventDTO], slots: [CandidateSlotDTO]
     }
     startHours += slots.map { calendar.component(.hour, from: $0.start) }
     endHours += slots.map { boundingEndHour(from: $0.start, to: $0.end) }
+    startHours += ghosts.map { calendar.component(.hour, from: $0.start) }
+    endHours += ghosts.map { boundingEndHour(from: $0.start, to: $0.end) }
 
     let earliest = min(startHours.min() ?? 8, 8)
     let latest = min(max(endHours.max() ?? 18, 18), 23)
@@ -199,6 +203,33 @@ private struct TimelineHighlightBlock: View {
     }
 }
 
+/// A proposal the planner made for the week — dashed, so it reads as "this
+/// could be yours" rather than something already on the calendar. This is the
+/// "see it before it happens" block the user accepts or adjusts by voice.
+private struct TimelineGhostBlock: View {
+    let block: ProposedBlockDTO
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(block.title)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.brand)
+                .lineLimit(1)
+            Text(block.start.formatted(date: .omitted, time: .shortened))
+                .font(.system(size: 8, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Theme.brand.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+        )
+    }
+}
+
 /// A compact all-day chip, shown above the timeline rather than positioned
 /// on it — it has no single hour to sit at.
 private struct AllDayChip: View {
@@ -227,6 +258,9 @@ struct CalendarDayTimeline: View {
     /// Real, computed-from-the-calendar open slots from the last
     /// find_free_time, if any — see `AppState.highlightedSlots`.
     var highlightedSlots: [CandidateSlotDTO] = []
+    /// Blocks the planner proposed for the week — drawn dashed, to accept or
+    /// adjust, never as if already booked.
+    var proposedBlocks: [ProposedBlockDTO] = []
     /// Opens the detail sheet — attendees, location, Join, Open in Google
     /// Calendar — without rebuilding a full editor on the grid itself.
     var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
@@ -234,7 +268,9 @@ struct CalendarDayTimeline: View {
 
     private var allDayEvents: [CalendarEventDTO] { events.filter(\.start.isAllDay) }
     private var timedEvents: [CalendarEventDTO] { events.filter { !$0.start.isAllDay } }
-    private var hourRange: ClosedRange<Int> { timelineHourRange(for: events, slots: highlightedSlots) }
+    private var hourRange: ClosedRange<Int> {
+        timelineHourRange(for: events, slots: highlightedSlots, ghosts: proposedBlocks)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -270,6 +306,17 @@ struct CalendarDayTimeline: View {
                         )
                         .offset(y: timelineOffset(for: slot.start, hourRange: hourRange, hourHeight: hourHeight))
                 }
+                ForEach(proposedBlocks) { block in
+                    TimelineGhostBlock(block: block)
+                        .padding(.leading, TimelineGridlines.labelWidth + 6)
+                        .frame(
+                            height: timelineBlockHeight(
+                                from: block.start, to: block.end, hourRange: hourRange, hourHeight: hourHeight
+                            ),
+                            alignment: .top
+                        )
+                        .offset(y: timelineOffset(for: block.start, hourRange: hourRange, hourHeight: hourHeight))
+                }
             }
         }
         .padding(Theme.Spacing.cardPadding)
@@ -287,17 +334,27 @@ struct CalendarWeekTimeline: View {
     /// Real, computed-from-the-calendar open slots from the last
     /// find_free_time, if any — see `AppState.highlightedSlots`.
     var highlightedSlots: [CandidateSlotDTO] = []
+    /// Blocks the planner proposed for the week — drawn dashed, to accept or
+    /// adjust, never as if already booked.
+    var proposedBlocks: [ProposedBlockDTO] = []
     /// Opens the detail sheet — attendees, location, Join, Open in Google
     /// Calendar — without rebuilding a full editor on the grid itself.
     var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
     private let hourHeight: CGFloat = 40
 
     private var allEvents: [CalendarEventDTO] { days.flatMap(\.events) }
-    private var hourRange: ClosedRange<Int> { timelineHourRange(for: allEvents, slots: highlightedSlots) }
+    private var hourRange: ClosedRange<Int> {
+        timelineHourRange(for: allEvents, slots: highlightedSlots, ghosts: proposedBlocks)
+    }
 
     private func highlightedSlots(on day: CalendarPreviewDay) -> [CandidateSlotDTO] {
         let calendar = Calendar.current
         return highlightedSlots.filter { calendar.isDate($0.start, inSameDayAs: day.date) }
+    }
+
+    private func proposedBlocks(on day: CalendarPreviewDay) -> [ProposedBlockDTO] {
+        let calendar = Calendar.current
+        return proposedBlocks.filter { calendar.isDate($0.start, inSameDayAs: day.date) }
     }
 
     var body: some View {
@@ -350,6 +407,16 @@ struct CalendarWeekTimeline: View {
                                         alignment: .top
                                     )
                                     .offset(y: timelineOffset(for: slot.start, hourRange: hourRange, hourHeight: hourHeight))
+                            }
+                            ForEach(proposedBlocks(on: day)) { block in
+                                TimelineGhostBlock(block: block)
+                                    .frame(
+                                        height: timelineBlockHeight(
+                                            from: block.start, to: block.end, hourRange: hourRange, hourHeight: hourHeight
+                                        ),
+                                        alignment: .top
+                                    )
+                                    .offset(y: timelineOffset(for: block.start, hourRange: hourRange, hourHeight: hourHeight))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .top)

@@ -23,10 +23,14 @@ struct ActionsMessage: Decodable {
     /// — the websocket path sends the same audio as a separate "speech"
     /// message instead, since it has a persistent connection to use.
     let speechAudioBase64: String?
+    /// Concrete blocks the planner proposed for a plan_week command — drawn
+    /// as ghost blocks until the user accepts or dismisses the plan.
+    let proposedBlocks: [ProposedBlockDTO]?
 
     enum CodingKeys: String, CodingKey {
         case type, transcript, actions, reply
         case focusWindow = "focus_window"
         case speechAudioBase64 = "speech_audio_base64"
+        case proposedBlocks = "proposed_blocks"
     }
 }

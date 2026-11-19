@@ -188,7 +188,7 @@ struct CalendarHomeView: View {
 
     private var scheduleCard: some View {
         Group {
-            if appState.calendarViewMode == .day, appState.previewEvents.isEmpty {
+            if appState.calendarViewMode == .day, appState.previewEvents.isEmpty, appState.proposedBlocks.isEmpty {
                 Text("Nothing scheduled.")
                     .font(Theme.TypeScale.caption)
                     .foregroundStyle(Theme.textSecondary)
@@ -199,10 +199,13 @@ struct CalendarHomeView: View {
                 case .day:
                     CalendarDayTimeline(
                         events: appState.previewEvents, highlightedSlots: appState.highlightedSlots,
-                        onSelectEvent: onSelectEvent
+                        proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent
                     )
                 case .week:
-                    CalendarWeekTimeline(days: previewDays, highlightedSlots: appState.highlightedSlots, onSelectEvent: onSelectEvent)
+                    CalendarWeekTimeline(
+                        days: previewDays, highlightedSlots: appState.highlightedSlots,
+                        proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent
+                    )
                 case .month:
                     CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents, onSelectEvent: onSelectEvent)
                 case .year:

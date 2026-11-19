@@ -62,6 +62,10 @@ final class AppState: ObservableObject {
     /// spoken reply. Cleared whenever a new command starts or the overlay
     /// is dismissed, same as pendingUndo/pendingConfirmations.
     @Published var highlightedSlots: [CandidateSlotDTO] = []
+    /// Concrete blocks the planner proposed for a plan_week command, drawn as
+    /// dashed ghost blocks until the user accepts or dismisses the plan.
+    /// Cleared on the same triggers as `highlightedSlots`.
+    @Published var proposedBlocks: [ProposedBlockDTO] = []
 
     /// Off by default — opt in rather than silently changing existing
     /// (visual-only) behavior. Persisted so it survives relaunches.
@@ -100,6 +104,7 @@ final class AppState: ObservableObject {
         previewEvents = []
         todayEvents = []
         highlightedSlots = []
+        proposedBlocks = []
         calendarViewMode = .day
         focusWindowStart = Calendar.current.startOfDay(for: Date())
         focusWindowEnd = Calendar.current.date(byAdding: .day, value: 1, to: focusWindowStart) ?? Date()

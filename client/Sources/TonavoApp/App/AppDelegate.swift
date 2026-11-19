@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overlay.onDismissRequested = { [weak self] in self?.dismissOverlay() }
         overlay.onConfirmRequested = { [weak self] in self?.confirmPendingActions() }
+        overlay.onAcceptPlanRequested = { [weak self] in self?.acceptPlan() }
         overlay.onUndoRequested = { [weak self] in
             guard let self, let entryID = self.currentHistoryEntryID else { return }
             self.toggleUndo(for: entryID)
@@ -332,6 +333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = []
         appState.highlightedSlots = []
         overlay.model.candidateSlots = []
+        appState.proposedBlocks = []
+        overlay.model.proposedBlocks = []
         overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         currentHistoryEntryID = nil
         overlay.show()
@@ -481,6 +484,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = []
         appState.highlightedSlots = []
         overlay.model.candidateSlots = []
+        appState.proposedBlocks = []
+        overlay.model.proposedBlocks = []
         overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         currentHistoryEntryID = nil
         overlay.show()
@@ -538,6 +543,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndoDirection = .undo
         appState.highlightedSlots = message.actions.flatMap { $0.candidateSlots ?? [] }
         overlay.model.candidateSlots = appState.highlightedSlots
+        appState.proposedBlocks = message.proposedBlocks ?? []
+        overlay.model.proposedBlocks = appState.proposedBlocks
 
         await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
         // No speakIfEnabled call here: when speech was requested, the server
@@ -778,6 +785,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Books a proposed week as one unit, after the user accepted it in the
+    /// overlay — see server/app/routes/actions.py's POST /actions/apply-plan.
+    /// Everything the planner proposed becomes real at once, with a single
+    /// undo that removes it all.
+    private func acceptPlan() {
+        guard !isChangingAccount else { return }
+        let blocks = appState.proposedBlocks
+        guard !blocks.isEmpty else { return }
+        let generation = accountGeneration
+        let conversationID = conversation.id
+
+        overlay.model.proposedBlocks = []
+        appState.proposedBlocks = []
+        overlay.model.state = .working
+        overlay.model.workingStatus = "Booking your week…"
+
+        Task { [weak self] in
+            guard let self else { return }
+            guard let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else {
+                self.overlay.model.state = .error("Sign in with Google from the menu bar first.")
+                return
+            }
+            do {
+                let result = try await ActionsAPI.applyPlan(blocks, accessToken: accessToken)
+                guard self.accountGeneration == generation else { return }
+                guard result.status == "applied" else {
+                    self.overlay.model.state = .error(result.reason ?? "Couldn't book the plan.")
+                    return
+                }
+                let undo = result.undo.map { [$0] } ?? []
+                let summary = "Booked your week — \(blocks.count) blocks."
+                self.conversation.append(ConversationTurn(
+                    kind: "confirmation",
+                    transcript: "Accepted the proposed week plan.",
+                    reply: summary,
+                    outcomes: []
+                ), conversationID: conversationID)
+                if self.conversation.id == conversationID {
+                    self.overlay.model.state = .result(summary: summary, undoable: !undo.isEmpty)
+                    self.overlay.model.pendingUndo = undo
+                    self.overlay.model.pendingUndoDirection = .undo
+                }
+                await self.persistHistoryEntry(
+                    transcript: "Planned the week", summary: summary, isError: false, undo: undo,
+                    conversationID: conversationID
+                )
+                if self.conversation.id == conversationID { self.speakIfEnabled(summary) }
+                self.refreshCalendarPreview(
+                    start: self.appState.focusWindowStart, end: self.appState.focusWindowEnd,
+                    mode: self.appState.calendarViewMode
+                )
+                self.refreshTodayStrip()
+            } catch {
+                guard self.accountGeneration == generation else { return }
+                self.overlay.model.state = .error("Couldn't reach the Tonavo server.")
+            }
+        }
+    }
+
     /// Reverses — or, on a second tap, redoes — whatever the given history
     /// entry's command did, by replaying its current `undo` payload. Shared
     /// by the overlay's inline Undo button (for whichever entry it's
@@ -919,6 +985,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.workingStatus = "Thinking…"
         appState.highlightedSlots = []
         overlay.model.candidateSlots = []
+        appState.proposedBlocks = []
+        overlay.model.proposedBlocks = []
         currentHistoryEntryID = nil
     }
 
