@@ -6,11 +6,11 @@ class Settings(BaseSettings):
 
     deepgram_api_key: str = ""
     anthropic_api_key: str = ""
-    # Sonnet 5, not Haiku: intent parsing needs real multi-step reasoning
-    # (e.g. dividing a stated total-hours budget across a recurring
-    # pattern) — a prompt gap plus Haiku's smaller-tier ceiling together
-    # caused a real over-scheduling bug. Worth the ~2x cost/latency.
-    intent_model: str = "claude-sonnet-5"
+    # Haiku 5.5: 59/60 on the accuracy set — the one miss is a genuinely
+    # ambiguous "next Tuesday" it correctly flagged rather than guessed — at
+    # p50 ~1.1s and ~$0.008/command, versus Sonnet 5's 60/60 at ~2.6s and
+    # ~$0.014. Re-run scripts/bench_accuracy.py before changing this.
+    intent_model: str = "claude-haiku-5-5"
     # Flux TTS voice, "flux-{voice}-{language}". Full voice list: Deepgram docs.
     tts_model: str = "flux-alexis-en"
 

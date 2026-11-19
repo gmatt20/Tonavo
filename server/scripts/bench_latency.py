@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import main as server_main  # noqa: E402  (path must be set up first)
+from app.config import settings  # noqa: E402
 
 UTC = timezone.utc
 
@@ -162,6 +163,7 @@ async def main() -> None:
     parser.add_argument("--runs", type=int, default=3, help="Iterations per transcript.")
     parser.add_argument("--timezone", default="America/Los_Angeles")
     parser.add_argument("--json", action="store_true", help="Print raw results as JSON instead of a table.")
+    parser.add_argument("--model", help="Override settings.intent_model for this run.")
     parser.add_argument(
         "--audio-seconds", type=float, default=DEFAULT_AUDIO_SECONDS,
         help="Assumed spoken-command length, for the Deepgram STT cost estimate.",
@@ -171,6 +173,9 @@ async def main() -> None:
         help="Assumed reply length, for the TTS cost estimate.",
     )
     args = parser.parse_args()
+
+    if args.model:
+        settings.intent_model = args.model
 
     all_results: list[dict] = []
     for transcript in TRANSCRIPTS:

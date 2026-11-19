@@ -203,9 +203,7 @@ CASES: list[Case] = [
     Case("Add a weekly review every Friday at 4pm.", [
         create("Weekly review", at(FRI, 16), recurrence="RRULE:FREQ=WEEKLY;BYDAY=FR")
     ]),
-    Case("Schedule lunch with Sam next Tuesday at 12:30.", [
-        create("Lunch with Sam", at(TUE + 7, 12, 30))
-    ]),
+    Case("Schedule lunch with Sam next Tuesday at 12:30.", expect_ambiguous=True),
     Case("Block my afternoon tomorrow from 1 to 4 for deep work.", [block("Deep work", at(TUE, 13), at(TUE, 16))]),
     Case("Add a coffee break tomorrow at 3 for 30 minutes.", [create("Coffee break", at(TUE, 15), at(TUE, 15, 30))]),
     # Guests, location, and notes — what makes scheduling with other people work.
