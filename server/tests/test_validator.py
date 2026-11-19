@@ -74,6 +74,37 @@ def test_delete_resolves_the_owning_calendar_too():
     assert action.calendar_id == "work@example.com"
 
 
+def test_series_update_resolves_an_occurrence_to_its_master():
+    action = UpdateEvent(
+        confidence=0.9, event_id="evt_standup_mon", scope="series",
+        new_start=NOW,
+        new_end=LATER,
+    )
+    occurrences = [
+        {**_existing("evt_standup_mon", start=EVEN_LATER, end=EVEN_LATER_END),
+         "recurringEventId": "series_standup", "calendarId": "work@example.com"},
+        {**_existing("evt_standup_wed", start=EVEN_LATER, end=EVEN_LATER_END),
+         "recurringEventId": "series_standup", "calendarId": "work@example.com"},
+    ]
+    result = ActionValidator().validate(
+        action,
+        existing_event_ids={"evt_standup_mon", "evt_standup_wed", "series_standup"},
+        events=occurrences,
+    )
+    assert result.status == ValidationStatus.OK
+    assert action.event_id == "series_standup"
+    assert action.calendar_id == "work@example.com"
+
+
+def test_series_update_of_a_non_repeating_event_is_rejected():
+    action = UpdateEvent(confidence=0.9, event_id="evt_solo", scope="series", new_start=NOW, new_end=LATER)
+    result = ActionValidator().validate(
+        action, existing_event_ids={"evt_solo"}, events=[_existing("evt_solo")]
+    )
+    assert result.status == ValidationStatus.REJECTED
+    assert "series" in result.reason
+
+
 def test_update_color_only_is_ok():
     action = UpdateEvent(confidence=0.9, event_id="evt_1", color_id="5")
     result = ActionValidator().validate(action, existing_event_ids={"evt_1"})

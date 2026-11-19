@@ -90,11 +90,12 @@ class UpdateEvent(ActionBase):
 
     type: Literal[ActionType.UPDATE_EVENT] = ActionType.UPDATE_EVENT
     event_id: str
-    # The calendar the event lives on. Defaulted to "primary" for
-    # backward-compatibility with the model and any pre-existing payloads;
-    # the validator resolves the real value from the fetched context, since
-    # Google event ids are only unique *within* a calendar.
     calendar_id: str = "primary"
+    scope: Literal["occurrence", "series"] = Field(
+        default="occurrence",
+        description='Set "series" to change the whole repeating series this event belongs to, '
+        'instead of just the one occurrence — e.g. "move all my standups to 10".',
+    )
     new_start: datetime | None = None
     new_end: datetime | None = None
     color_id: str | None = None
@@ -105,6 +106,10 @@ class DeleteEvent(ActionBase):
     type: Literal[ActionType.DELETE_EVENT] = ActionType.DELETE_EVENT
     event_id: str
     calendar_id: str = "primary"
+    scope: Literal["occurrence", "series"] = Field(
+        default="occurrence",
+        description='Set "series" to cancel the whole repeating series, not just one occurrence.',
+    )
     is_destructive: Literal[True] = True
 
 

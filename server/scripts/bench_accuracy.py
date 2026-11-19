@@ -59,7 +59,7 @@ def _iso(value: datetime) -> str:
 # --- Expected-action constructors -----------------------------------------
 
 
-def update(event_id: str, *, new_start=None, new_end=None, color_id=None) -> dict:
+def update(event_id, *, new_start=None, new_end=None, color_id=None, scope=None) -> dict:
     spec = {"type": "update_event", "event_id": event_id}
     if new_start is not None:
         spec["new_start"] = new_start
@@ -67,6 +67,8 @@ def update(event_id: str, *, new_start=None, new_end=None, color_id=None) -> dic
         spec["new_end"] = new_end
     if color_id is not None:
         spec["color_id"] = color_id
+    if scope is not None:
+        spec["scope"] = scope
     return spec
 
 
@@ -102,8 +104,11 @@ def block(title: str, start: datetime, end: datetime) -> dict:
     return {"type": "create_event", "title": title, "start": start, "end": end}
 
 
-def delete(event_id: str) -> dict:
-    return {"type": "delete_event", "event_id": event_id}
+def delete(event_id, *, scope=None) -> dict:
+    spec = {"type": "delete_event", "event_id": event_id}
+    if scope is not None:
+        spec["scope"] = scope
+    return spec
 
 
 def query(*contains: datetime, max_span_days: float = 1) -> dict:
@@ -230,6 +235,14 @@ CASES: list[Case] = [
     Case("push my 3pm to thursday", [update("evt_3pm_mon", new_start=at(THU, 15), new_end=at(THU, 16))]),
     Case("move the design review an hour later", [update("evt_design_tue", new_start=at(TUE, 11), new_end=at(TUE, 12))]),
     Case("move my 3pm with sam to 4", [update("evt_3pm_mon", new_start=at(MON, 16), new_end=at(MON, 17))]),
+    # Whole-series edits — the case that used to fall through to Google Calendar.
+    Case(
+        "Move all my standups to 10am.",
+        [update(
+            ["series_standup", "evt_standup_mon", "evt_standup_wed"],
+            scope="series", new_start=at(MON, 10), new_end=at(MON, 10, 30),
+        )],
+    ),
     # Deleting events.
     Case("Cancel my dentist appointment.", [delete("evt_dentist_sat")]),
     Case("Delete the design review.", [delete("evt_design_tue")]),
@@ -240,6 +253,10 @@ CASES: list[Case] = [
     Case("Cancel my lunch with Alex.", [delete("evt_lunch_wed")]),
     Case("Cancel all my standups this week.", [delete("evt_standup_mon"), delete("evt_standup_wed")]),
     Case("cancel dentist", [delete("evt_dentist_sat")]),
+    Case(
+        "Cancel the entire standup series.",
+        [delete(["series_standup", "evt_standup_mon", "evt_standup_wed"], scope="series")],
+    ),
     # Unclear references — the correct behavior is to ask, never to guess.
     Case("Move my 1:1 with Sam to Friday at 2.", expect_ambiguous=True),
     Case("Cancel my 1:1 with Sam.", expect_ambiguous=True),
@@ -321,15 +338,23 @@ def _check_cases() -> list[str]:
     expected time range is sane. Returns a list of problems (empty = clean).
     """
     problems: list[str] = []
-    known_ids = {event["id"] for event in calendar_events()}
+    events = calendar_events()
+    known_ids = {event["id"] for event in events}
+    # Series masters are addressable too, even though they never appear as
+    # their own expanded occurrence.
+    known_ids.update(event["recurringEventId"] for event in events if event.get("recurringEventId"))
     for index, case in enumerate(CASES):
         if not case.transcript.strip():
             problems.append(f"case {index}: empty transcript")
         for spec in case.expected:
             spec_type = spec.get("type")
             if spec_type in ("update_event", "delete_event"):
-                if spec.get("event_id") not in known_ids:
-                    problems.append(f"case {index}: unknown event id {spec.get('event_id')!r}")
+                expected_ids = spec.get("event_id")
+                if isinstance(expected_ids, (list, tuple, set)):
+                    if not any(event_id in known_ids for event_id in expected_ids):
+                        problems.append(f"case {index}: no known event id in {expected_ids!r}")
+                elif expected_ids not in known_ids:
+                    problems.append(f"case {index}: unknown event id {expected_ids!r}")
             if spec_type in ("create_event", "block_time"):
                 if "end" in spec and not (spec["start"] < spec["end"]):
                     problems.append(f"case {index}: start is not before end")

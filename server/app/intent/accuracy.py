@@ -114,7 +114,11 @@ def _matches(spec: dict, action: Action) -> bool:
     if spec_type == "update_event":
         return isinstance(action, UpdateEvent) and _matches_update(spec, action)
     if spec_type == "delete_event":
-        return isinstance(action, DeleteEvent) and action.event_id == spec["event_id"]
+        return (
+            isinstance(action, DeleteEvent)
+            and _event_id_matches(spec["event_id"], action.event_id)
+            and ("scope" not in spec or action.scope == spec["scope"])
+        )
     if spec_type == "query_schedule":
         return isinstance(action, QuerySchedule) and _matches_read(spec, action)
     if spec_type == "find_free_time":
@@ -143,7 +147,9 @@ def _matches_create(spec: dict, event) -> bool:
 
 
 def _matches_update(spec: dict, action: UpdateEvent) -> bool:
-    if action.event_id != spec["event_id"]:
+    if not _event_id_matches(spec["event_id"], action.event_id):
+        return False
+    if "scope" in spec and action.scope != spec["scope"]:
         return False
     if not _time_matches(spec.get("new_start"), action.new_start):
         return False
@@ -184,6 +190,14 @@ def _time_matches(expected: datetime | None, actual: datetime | None) -> bool:
     if actual is None:
         return False
     return abs(actual - expected) <= TIME_TOLERANCE
+
+
+def _event_id_matches(expected: str | list[str] | tuple[str, ...] | set[str], actual: str) -> bool:
+    """An expected id may be a set of acceptable ids — a series edit is valid
+    whether the model names the series master or one of its occurrences."""
+    if isinstance(expected, (list, tuple, set)):
+        return actual in expected
+    return actual == expected
 
 
 def _text_matches(expected: str, produced: str | None) -> bool:

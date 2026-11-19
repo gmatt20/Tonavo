@@ -29,6 +29,22 @@ class ValidatedAction(BaseModel):
     reason: str | None = None
 
 
+def _series_master(event_id: str, events: list[dict]) -> tuple[str, str] | None:
+    """The master id and calendar for the series an event id belongs to.
+
+    Accepts either the series id itself (an occurrence's `recurringEventId`)
+    or one occurrence's own id, since the model may name either. Returns None
+    when the id isn't part of a repeating series at all.
+    """
+    for event in events:
+        if event.get("recurringEventId") == event_id:
+            return event_id, event.get("calendarId", "primary")
+    for event in events:
+        if event.get("id") == event_id and event.get("recurringEventId"):
+            return event["recurringEventId"], event.get("calendarId", "primary")
+    return None
+
+
 class ActionValidator:
     def validate(
         self, action: Action, existing_event_ids: set[str], events: list[dict] | None = None
@@ -42,12 +58,26 @@ class ActionValidator:
         # within a calendar, so this is also what disambiguates two events
         # that happen to share an id.
         if isinstance(action, (UpdateEvent, DeleteEvent)):
-            owner = next(
-                (event.get("calendarId", "primary") for event in (events or []) if event.get("id") == action.event_id),
-                None,
-            )
-            if owner is not None:
-                action.calendar_id = owner
+            if action.scope == "series":
+                # Point the action at the series master, whichever of its
+                # occurrences the model named, so the write changes the whole
+                # series instead of one instance — or failing outright, since
+                # the master id never appears in the expanded list.
+                master = _series_master(action.event_id, events or [])
+                if master is None:
+                    return ValidatedAction(
+                        action=action,
+                        status=ValidationStatus.REJECTED,
+                        reason=f"Event {action.event_id} is not part of a repeating series.",
+                    )
+                action.event_id, action.calendar_id = master
+            else:
+                owner = next(
+                    (event.get("calendarId", "primary") for event in (events or []) if event.get("id") == action.event_id),
+                    None,
+                )
+                if owner is not None:
+                    action.calendar_id = owner
 
         if action.ambiguous:
             return ValidatedAction(

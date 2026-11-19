@@ -242,3 +242,27 @@ def test_create_description_matches_loosely():
         "type": "create_event", "title": "Design sync", "start": NOW, "description": "Q4 deck",
     }], [action])
     assert result.passed
+
+
+def test_series_scope_must_match():
+    action = UpdateEvent(confidence=0.9, event_id="series_1", scope="series", new_start=NOW)
+    result = score_case([{
+        "type": "update_event", "event_id": "series_1", "scope": "series", "new_start": NOW,
+    }], [action])
+    assert result.passed
+
+
+def test_occurrence_scope_does_not_satisfy_a_series_expectation():
+    action = UpdateEvent(confidence=0.9, event_id="series_1", new_start=NOW)
+    result = score_case([{
+        "type": "update_event", "event_id": "series_1", "scope": "series", "new_start": NOW,
+    }], [action])
+    assert not result.passed
+
+
+def test_a_series_expectation_accepts_the_master_or_an_occurrence():
+    action = UpdateEvent(confidence=0.9, event_id="evt_occ", scope="series", new_start=NOW)
+    result = score_case([{
+        "type": "update_event", "event_id": ["series_1", "evt_occ"], "scope": "series", "new_start": NOW,
+    }], [action])
+    assert result.passed

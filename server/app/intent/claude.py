@@ -82,6 +82,13 @@ Rules:
   calendar context — do not invent a single bulk action. Each one keeps its own
   confidence and confirmation independently, which matters most for anything
   destructive.
+- A change to a repeating event's whole series ("move all my standups to 10",
+  "cancel my gym series") is a single update_event or delete_event with
+  scope="series", targeting the series id shown as recurringEventId on its
+  occurrences. Keep the first occurrence's date and change only the time when
+  shifting a series. Use the default scope="occurrence" and one action per
+  instance when the user bounds it to specific dates ("cancel my standups
+  today", "move Wednesday's standup").
 - Always fill "reply": one or two short, natural spoken sentences answering the user
   directly. For a question (find_free_time, query_schedule, or anything with no
   actions), actually answer it by name from the calendar context — e.g. list the

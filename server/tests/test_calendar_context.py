@@ -53,3 +53,18 @@ async def test_fetch_calendar_context_never_narrows_below_the_default_window():
     start, end = calendar.list_events.call_args[0]
     assert start <= now - CONTEXT_WINDOW_PAST + timedelta(seconds=5)
     assert end >= now + CONTEXT_WINDOW_FUTURE - timedelta(seconds=5)
+
+
+async def test_fetch_calendar_context_includes_series_master_ids():
+    # A whole-series update/delete targets the master id, which the expanded
+    # occurrence list never contains as its own item — so it has to be a
+    # valid target here too.
+    calendar = AsyncMock()
+    calendar.list_events.return_value = [
+        {"id": "evt_occ_1", "recurringEventId": "series_1"},
+        {"id": "evt_solo"},
+    ]
+
+    _, existing_event_ids = await fetch_calendar_context(calendar)
+
+    assert existing_event_ids == {"evt_occ_1", "evt_solo", "series_1"}

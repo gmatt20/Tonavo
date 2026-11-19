@@ -29,5 +29,11 @@ async def fetch_calendar_context(
         window_end = max(window_end, additional_window[1])
     events = await calendar.list_events(window_start, window_end)
     calendar_context = {"now": now.isoformat(), "events": events}
+    # Every event id, plus each recurring series' master id (recurringEventId).
+    # A whole-series update/delete targets that master, which the expanded
+    # singleEvents list never includes as its own item.
     existing_event_ids = {event["id"] for event in events}
+    existing_event_ids.update(
+        event["recurringEventId"] for event in events if event.get("recurringEventId")
+    )
     return calendar_context, existing_event_ids
