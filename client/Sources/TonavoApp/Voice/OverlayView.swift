@@ -103,16 +103,12 @@ struct OverlayView: View {
 
     // MARK: - What you said
 
-    /// Only while Tonavo is still listening or working. Live, it's the
-    /// proof it heard you correctly — the one place a Deepgram mishearing
-    /// is catchable. Once there's an answer the answer is the content, and
-    /// repeating the question back just crowds it.
     private var showsTranscript: Bool {
-        guard !model.transcript.isEmpty else { return false }
-        switch model.state {
-        case .result, .error: return false
-        default: return true
-        }
+        overlayShowsTranscript(
+            state: model.state,
+            hasPendingConfirmations: !model.pendingConfirmations.isEmpty,
+            transcript: model.transcript
+        )
     }
 
     private var transcriptCard: some View {
@@ -236,6 +232,25 @@ struct OverlayView: View {
         case .listening: "Speak naturally. I'm here."
         default: nil
         }
+    }
+}
+
+/// Whether the "you said" card should stay up. Kept at file scope, separate
+/// from the view, so the rule is directly testable: visible while listening or
+/// working, and on a result that was held back for confirmation or asked a
+/// question — but not on a clean answer (where the answer is the content) or
+/// an error.
+func overlayShowsTranscript(
+    state: OverlayState, hasPendingConfirmations: Bool, transcript: String
+) -> Bool {
+    guard !transcript.isEmpty else { return false }
+    switch state {
+    case .result(let summary, _):
+        return hasPendingConfirmations || summary.contains("?")
+    case .error:
+        return false
+    default:
+        return true
     }
 }
 

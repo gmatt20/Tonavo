@@ -31,6 +31,8 @@ import app.intent.claude as claude_module  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.intent.accuracy import CaseResult, score_case  # noqa: E402
 from app.intent.claude import ClaudeIntentParser  # noqa: E402
+from app.intent.conversation import ConversationOutcome, ConversationTurn  # noqa: E402
+from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent  # noqa: E402
 
 PT = ZoneInfo("America/Los_Angeles")
 TIMEZONE = "America/Los_Angeles"
@@ -123,6 +125,7 @@ def calendar_events() -> list[dict]:
         _event("evt_gym_tue", "Gym", at(TUE, 14), at(TUE, 15)),
         _event("evt_standup_wed", "Standup", at(WED, 9, 30), at(WED, 10), recurringEventId="series_standup"),
         _event("evt_lunch_wed", "Lunch with Alex", at(WED, 13), at(WED, 14)),
+        _event("evt_projectsync_wed", "Project sync", at(WED, 15), at(WED, 16), **work),
         _event("evt_1on1_thu", "1:1 with Sam", at(THU, 16), at(THU, 17)),
         _event("evt_sync_fri", "Team sync", at(FRI, 9), at(FRI, 10), **work),
         _event("evt_dentist_sat", "Dentist appointment", at(SAT, 10), at(SAT, 11)),
@@ -141,6 +144,9 @@ class Case:
     transcript: str
     expected: list[dict] = field(default_factory=list)
     expect_ambiguous: bool = False
+    #: Prior widget turns, so a correction ("no, Thursday", "the other one")
+    #: is judged against the same conversation a live follow-up would carry.
+    conversation: list[ConversationTurn] = field(default_factory=list)
 
 
 CASES: list[Case] = [
@@ -209,6 +215,62 @@ CASES: list[Case] = [
     Case("Move my 1:1 with Sam to Friday at 2.", expect_ambiguous=True),
     Case("Cancel my 1:1 with Sam.", expect_ambiguous=True),
     Case("Move my 3pm.", expect_ambiguous=True),
+    # One-breath corrections. The first turn ends held back or asking, so the
+    # second turn is judged against the same conversation a live follow-up
+    # would carry — this is what makes a mishearing cheap to fix.
+    Case(
+        "The Thursday one.",
+        [delete("evt_1on1_thu")],
+        conversation=[
+            ConversationTurn(
+                kind="command",
+                transcript="Cancel my 1:1 with Sam.",
+                reply="Which 1:1 — the one Monday at 3, or Thursday at 4?",
+            ),
+        ],
+    ),
+    Case(
+        "No, make it 2pm.",
+        [create("Meeting", at(TUE, 14))],
+        conversation=[
+            ConversationTurn(
+                kind="command",
+                transcript="Schedule a meeting at 10am on Tuesday.",
+                reply="That overlaps “Design review” (10–11). Nothing's booked yet — confirm if you want it anyway.",
+                outcomes=[
+                    ConversationOutcome(
+                        action=CreateEvent(
+                            confidence=0.9,
+                            event=EventDetails(title="Meeting", start=at(TUE, 10), end=at(TUE, 10, 30)),
+                        ),
+                        status="needs_confirmation",
+                    )
+                ],
+            ),
+        ],
+    ),
+    Case(
+        "No, Thursday.",
+        [update("evt_3pm_mon", new_start=at(THU, 15), new_end=at(THU, 16))],
+        conversation=[
+            ConversationTurn(
+                kind="command",
+                transcript="Move my 3pm to Wednesday.",
+                reply="That overlaps “Project sync” (3–4). Nothing's booked yet — confirm if you want it anyway.",
+                outcomes=[
+                    ConversationOutcome(
+                        action=UpdateEvent(
+                            confidence=0.9,
+                            event_id="evt_3pm_mon",
+                            new_start=at(WED, 15),
+                            new_end=at(WED, 16),
+                        ),
+                        status="needs_confirmation",
+                    )
+                ],
+            ),
+        ],
+    ),
 ]
 
 
@@ -246,7 +308,9 @@ def _check_cases() -> list[str]:
 
 
 async def _run_case(parser: ClaudeIntentParser, case: Case) -> CaseResult:
-    result = await parser.parse(case.transcript, calendar_context(), TIMEZONE)
+    result = await parser.parse(
+        case.transcript, calendar_context(), TIMEZONE, conversation=case.conversation
+    )
     return score_case(case.expected, result.actions, expect_ambiguous=case.expect_ambiguous)
 
 
@@ -255,6 +319,7 @@ async def main() -> int:
     parser_args.add_argument("--model", help="Override settings.intent_model for this run.")
     parser_args.add_argument("--runs", type=int, default=1, help="Runs per case (default 1).")
     parser_args.add_argument("--limit", type=int, help="Only run the first N cases.")
+    parser_args.add_argument("--filter", help="Only run cases whose transcript contains this text.")
     parser_args.add_argument("--json", action="store_true", help="Print structured results.")
     parser_args.add_argument("--check", action="store_true", help="Validate cases only; no API calls.")
     parser_args.add_argument("--verbose", action="store_true", help="Show every case, not just failures.")
@@ -280,6 +345,12 @@ async def main() -> int:
     _install_fixed_clock()
     parser = ClaudeIntentParser()
     cases = CASES[: args.limit] if args.limit else CASES
+    if args.filter:
+        needle = args.filter.lower()
+        cases = [case for case in cases if needle in case.transcript.lower()]
+    if not cases:
+        print("No cases matched the filter.", file=sys.stderr)
+        return 2
 
     results: list[dict] = []
     for index, case in enumerate(cases, start=1):
