@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from googleapiclient.errors import HttpError
@@ -18,7 +18,7 @@ _PARAMS = {"start": "2026-11-01T00:00:00Z", "end": "2026-11-08T00:00:00Z"}
 def test_preview_returns_the_real_events_in_the_window(mock_verify, mock_for_user):
     mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
     calendar = mock_for_user.return_value
-    calendar.list_events = MagicMock(return_value=[{"id": "evt_1", "summary": "Standup"}])
+    calendar.list_events = AsyncMock(return_value=[{"id": "evt_1", "summary": "Standup"}])
 
     response = client.get("/calendar/preview", params=_PARAMS, headers=_HEADERS)
 
@@ -44,7 +44,7 @@ def test_preview_reports_calendar_api_errors_cleanly(mock_verify, mock_for_user)
     mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
     calendar = mock_for_user.return_value
     resp = SimpleNamespace(status=403, reason="Forbidden")
-    calendar.list_events = MagicMock(side_effect=HttpError(resp, b'{"error": {"message": "disabled"}}'))
+    calendar.list_events = AsyncMock(side_effect=HttpError(resp, b'{"error": {"message": "disabled"}}'))
 
     response = client.get("/calendar/preview", params=_PARAMS, headers=_HEADERS)
 

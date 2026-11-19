@@ -66,6 +66,11 @@ Rules:
 - update_event changes an existing event: set new_start/new_end to reschedule and/or
   color_id to recolor. Only include the fields that are actually changing — when
   only recoloring, don't also set new_start/new_end, or you'll move it too.
+- Each event in the calendar context carries `calendarId`/`calendarSummary` naming
+  the calendar it lives on. Use it to tell apart same-titled events across
+  calendars ("the work standup" vs a personal one). You never need to set a
+  calendar on an action — the server resolves which calendar to write to from the
+  event_id you reference.
 - For a command that refers to several events at once (e.g. "cancel all my standups
   today", "move my 1:1s to 3pm"), emit one action per matching event from the
   calendar context — do not invent a single bulk action. Each one keeps its own

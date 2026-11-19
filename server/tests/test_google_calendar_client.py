@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -140,7 +141,7 @@ def test_apply_update_event_only_patches_changed_fields():
 
     _, kwargs = service.events().patch.call_args
     assert kwargs["body"] == {"colorId": "7"}
-    assert result["undo"] == {"type": "update_event", "event_id": "evt_1", "color_id": "2"}
+    assert result["undo"] == {"type": "update_event", "event_id": "evt_1", "calendar_id": "primary", "color_id": "2"}
 
 
 def test_apply_delete_event_returns_a_restorable_body_for_undo():
@@ -168,6 +169,7 @@ def test_apply_delete_event_returns_a_restorable_body_for_undo():
             "end": {"dateTime": LATER.isoformat()},
             "colorId": "2",
         },
+        "calendar_id": "primary",
     }
 
 
@@ -220,6 +222,7 @@ def test_undo_update_event_patches_back_the_prior_values_and_returns_a_redo():
     assert result["undo"] == {
         "type": "update_event",
         "event_id": "evt_1",
+        "calendar_id": "primary",
         "new_start": LATER.isoformat(),
         "color_id": "7",
     }
@@ -234,4 +237,76 @@ def test_undo_restore_event_reinserts_the_event_body_and_returns_a_redo():
 
     service.events().insert.assert_called_with(calendarId="primary", body=body)
     # Undoing the undo should redo the original delete.
-    assert result["undo"] == {"type": "delete_event", "event_id": "evt_restored"}
+    assert result["undo"] == {"type": "delete_event", "event_id": "evt_restored", "calendar_id": "primary"}
+
+
+# --- Multi-calendar reads --------------------------------------------------
+#
+# list_events now reads every readable calendar, not just primary, and tags
+# each event with the calendar it came from — the trust fix that keeps "you're
+# free at 3" from missing a work meeting on a shared calendar.
+
+
+def test_list_events_reads_every_readable_calendar_and_tags_each_event():
+    client, _ = _client_with_mock_service()
+    client.list_calendars = MagicMock(
+        return_value=[
+            {"id": "primary", "summary": "Personal", "backgroundColor": "#a4bdfc", "accessRole": "owner"},
+            {"id": "work@example.com", "summary": "Work", "backgroundColor": "#7ae7bf", "accessRole": "reader"},
+            # freeBusyReader can't read full events — must be skipped, not fetched.
+            {"id": "holidays", "summary": "Holidays", "accessRole": "freeBusyReader"},
+        ]
+    )
+    client._list_events_for = MagicMock(
+        side_effect=lambda cal_id, start, end: (
+            [{"id": "e_work", "start": {"dateTime": NOW.isoformat()}}] if cal_id == "work@example.com"
+            else [{"id": "e_primary", "start": {"dateTime": LATER.isoformat()}}]
+        )
+    )
+
+    events = asyncio.run(client.list_events(NOW, LATER))
+
+    by_id = {e["id"]: e for e in events}
+    assert set(by_id) == {"e_primary", "e_work"}
+    assert by_id["e_primary"]["calendarId"] == "primary"
+    assert by_id["e_primary"]["calendarSummary"] == "Personal"
+    assert by_id["e_primary"]["calendarColor"] == "#a4bdfc"
+    assert by_id["e_work"]["calendarId"] == "work@example.com"
+    assert by_id["e_work"]["calendarSummary"] == "Work"
+    # Only the two readable calendars were fetched; the freeBusyReader wasn't.
+    assert client._list_events_for.call_count == 2
+
+
+def test_list_events_skips_a_calendar_whose_read_fails():
+    client, _ = _client_with_mock_service()
+    client.list_calendars = MagicMock(
+        return_value=[
+            {"id": "primary", "accessRole": "owner"},
+            {"id": "broken", "accessRole": "reader"},
+        ]
+    )
+    client._list_events_for = MagicMock(
+        side_effect=lambda cal_id, start, end: (
+            [{"id": "e1", "start": {"dateTime": NOW.isoformat()}}]
+            if cal_id == "primary"
+            else (_ for _ in ()).throw(RuntimeError("permission denied"))
+        )
+    )
+
+    events = asyncio.run(client.list_events(NOW, LATER))
+
+    # The readable primary still comes through; the broken one is skipped.
+    assert [e["id"] for e in events] == ["e1"]
+    assert events[0]["calendarId"] == "primary"
+
+
+def test_list_events_falls_back_to_primary_when_no_calendar_is_readable():
+    client, _ = _client_with_mock_service()
+    client.list_calendars = MagicMock(return_value=[])
+    client._list_events_for = MagicMock(return_value=[{"id": "e1", "start": {"dateTime": NOW.isoformat()}}])
+
+    events = asyncio.run(client.list_events(NOW, LATER))
+
+    assert [e["id"] for e in events] == ["e1"]
+    # The fallback reads the client's own primary id, not "nothing".
+    assert client._list_events_for.call_args[0][0] == "primary"

@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock
 
 from app.calendar.context import CONTEXT_WINDOW_FUTURE, CONTEXT_WINDOW_PAST, fetch_calendar_context
 
 
 async def test_fetch_calendar_context_builds_context_from_real_events():
-    calendar = MagicMock()
+    calendar = AsyncMock()
     calendar.list_events.return_value = [{"id": "evt_1"}, {"id": "evt_2"}]
 
     calendar_context, existing_event_ids = await fetch_calendar_context(calendar)
@@ -15,7 +15,7 @@ async def test_fetch_calendar_context_builds_context_from_real_events():
 
 
 async def test_fetch_calendar_context_defaults_to_the_window_around_now():
-    calendar = MagicMock()
+    calendar = AsyncMock()
     calendar.list_events.return_value = []
 
     await fetch_calendar_context(calendar)
@@ -27,7 +27,7 @@ async def test_fetch_calendar_context_defaults_to_the_window_around_now():
 
 
 async def test_fetch_calendar_context_widens_to_cover_a_displayed_window_outside_the_default():
-    calendar = MagicMock()
+    calendar = AsyncMock()
     calendar.list_events.return_value = []
     # A month the user navigated to, well outside the default +/- window.
     far_start = datetime.now(timezone.utc) + timedelta(days=60)
@@ -41,7 +41,7 @@ async def test_fetch_calendar_context_widens_to_cover_a_displayed_window_outside
 
 
 async def test_fetch_calendar_context_never_narrows_below_the_default_window():
-    calendar = MagicMock()
+    calendar = AsyncMock()
     calendar.list_events.return_value = []
     # A displayed window entirely inside the default +/- window shouldn't
     # shrink the fetch — the default is still the floor.

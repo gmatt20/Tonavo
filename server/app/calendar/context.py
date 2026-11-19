@@ -3,7 +3,6 @@ the model in what's actually on the calendar) and by action confirmation
 (re-checks an event the user is about to confirm still exists).
 """
 
-import asyncio
 from datetime import datetime, timedelta, timezone
 
 from app.calendar.google_calendar import GoogleCalendarClient
@@ -28,7 +27,7 @@ async def fetch_calendar_context(
     if additional_window is not None:
         window_start = min(window_start, additional_window[0])
         window_end = max(window_end, additional_window[1])
-    events = await asyncio.to_thread(calendar.list_events, window_start, window_end)
+    events = await calendar.list_events(window_start, window_end)
     calendar_context = {"now": now.isoformat(), "events": events}
     existing_event_ids = {event["id"] for event in events}
     return calendar_context, existing_event_ids

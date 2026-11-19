@@ -33,6 +33,22 @@ class ActionValidator:
     def validate(
         self, action: Action, existing_event_ids: set[str], events: list[dict] | None = None
     ) -> ValidatedAction:
+        # An update/delete targets whichever calendar actually holds the
+        # event. Resolve that here from the fresh context (the events now
+        # carry their `calendarId`), so the eventual write and its undo both
+        # hit the right calendar — including a shared/non-primary one, and
+        # even when the model flagged the reference ambiguous (a confirm must
+        # still know where the event lives). Google event ids are only unique
+        # within a calendar, so this is also what disambiguates two events
+        # that happen to share an id.
+        if isinstance(action, (UpdateEvent, DeleteEvent)):
+            owner = next(
+                (event.get("calendarId", "primary") for event in (events or []) if event.get("id") == action.event_id),
+                None,
+            )
+            if owner is not None:
+                action.calendar_id = owner
+
         if action.ambiguous:
             return ValidatedAction(
                 action=action,
@@ -114,11 +130,14 @@ def _clashes_for(action: Action, events: list[dict]) -> tuple[list[dict], int, b
     recurrence = action.event.recurrence if isinstance(action, (CreateEvent, BlockTime)) else None
     occurrences = expand_occurrences(interval[0], interval[1], recurrence, through=horizon)
     ignoring = action.event_id if isinstance(action, UpdateEvent) else None
+    ignoring_calendar = action.calendar_id if isinstance(action, UpdateEvent) else None
 
     seen: dict[str, dict] = {}
     clashing = 0
     for start, end in occurrences:
-        found = overlapping_events(start, end, events, ignoring_event_id=ignoring)
+        found = overlapping_events(
+            start, end, events, ignoring_event_id=ignoring, ignoring_calendar_id=ignoring_calendar
+        )
         if found:
             clashing += 1
         for event in found:

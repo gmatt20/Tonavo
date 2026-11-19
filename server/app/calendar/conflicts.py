@@ -115,16 +115,21 @@ def overlapping_events(
     events: list[dict],
     *,
     ignoring_event_id: str | None = None,
+    ignoring_calendar_id: str | None = None,
 ) -> list[dict]:
     """Every real commitment already occupying any part of `start`-`end`.
 
     `ignoring_event_id` excludes the event being moved, so rescheduling
-    something never reports the event clashing with its own old slot.
+    something never reports the event clashing with its own old slot. When
+    `ignoring_calendar_id` is also given, only an event matching *both* is
+    ignored — event ids are only unique within a calendar, so a same-id event
+    on another calendar must still count.
     """
     clashes = []
     for event in events:
         if ignoring_event_id is not None and event.get("id") == ignoring_event_id:
-            continue
+            if ignoring_calendar_id is None or event.get("calendarId", "primary") == ignoring_calendar_id:
+                continue
         if not _is_a_real_commitment(event):
             continue
         interval = event_interval(event)

@@ -2,6 +2,8 @@
 write applied actions, and support one-step undo by remembering the inverse op.
 """
 
+import asyncio
+import logging
 from datetime import datetime
 
 from google.oauth2.credentials import Credentials
@@ -12,9 +14,27 @@ from app.calendar.credentials import credentials_from_refresh_token
 from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
 from app.schemas.undo import UndoAction, UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
 
+logger = logging.getLogger("tonavo")
+
 
 class NoLinkedGoogleAccount(Exception):
     """Raised when a user has no stored Google refresh token yet."""
+
+
+#: CalendarList access roles that can read full events. `freeBusyReader` and
+#: `freeBusyWriter` only expose busy/free, so reading their events fails —
+#: they're skipped rather than breaking the whole fetch.
+READABLE_ROLES = {"owner", "writer", "reader"}
+
+
+def _event_start_sort_key(event: dict) -> str:
+    """Chronological order across all calendars. Google's `orderBy` only
+    sorts within a single list call, so the merged result needs its own sort.
+    A string key works because an all-day `date` ("2026-11-18") is a prefix
+    of a timed `dateTime` on the same day and sorts first.
+    """
+    start = event.get("start", {})
+    return start.get("dateTime") or start.get("date") or ""
 
 
 def _time_zone_name(dt: datetime) -> str | None:
@@ -83,11 +103,19 @@ class GoogleCalendarClient:
             raise NoLinkedGoogleAccount(f"No Google account linked for user {user_id}.")
         return cls(credentials_from_refresh_token(refresh_token), calendar_id=calendar_id)
 
-    def list_events(self, window_start: datetime, window_end: datetime) -> list[dict]:
+    def list_calendars(self) -> list[dict]:
+        """Every calendar the user can see, each carrying its id, summary,
+        color, and access role — the list that tells `list_events` which
+        calendars to read (and, on the client, what color each is).
+        """
+        result = self._service.calendarList().list().execute()
+        return result.get("items", [])
+
+    def _list_events_for(self, calendar_id: str, window_start: datetime, window_end: datetime) -> list[dict]:
         result = (
             self._service.events()
             .list(
-                calendarId=self._calendar_id,
+                calendarId=calendar_id,
                 timeMin=window_start.isoformat(),
                 timeMax=window_end.isoformat(),
                 singleEvents=True,
@@ -96,6 +124,49 @@ class GoogleCalendarClient:
             .execute()
         )
         return result.get("items", [])
+
+    async def list_events(self, window_start: datetime, window_end: datetime) -> list[dict]:
+        """Every event across every readable calendar in the window, tagged
+        with the calendar it came from (`calendarId`/`calendarSummary`/
+        `calendarColor`) so later code can tell work from personal — the
+        thing that keeps "you're free at 3" from missing a work meeting.
+
+        Google's event ids are only unique *within* a calendar, so the tag is
+        also what lets an update/delete target the right calendar later.
+        """
+        calendars = await asyncio.to_thread(self.list_calendars)
+        readable = [cal for cal in calendars if cal.get("accessRole") in READABLE_ROLES]
+        if not readable:
+            # A valid account always lists its primary calendar; this only
+            # guards an empty/odd response so reads never return nothing
+            # silently and skip the user's own events.
+            readable = [{"id": self._calendar_id}]
+
+        fetched = await asyncio.gather(
+            *(
+                asyncio.to_thread(self._list_events_for, cal["id"], window_start, window_end)
+                for cal in readable
+            ),
+            return_exceptions=True,
+        )
+
+        events: list[dict] = []
+        for cal, items in zip(readable, fetched):
+            if isinstance(items, BaseException):
+                # One unreadable calendar shouldn't sink the whole fetch —
+                # the user still gets primary and every other readable one.
+                logger.warning("Skipping unreadable calendar %r: %s", cal.get("id"), items)
+                continue
+            for item in items:
+                item["calendarId"] = cal["id"]
+                if cal.get("summary"):
+                    item["calendarSummary"] = cal["summary"]
+                if cal.get("backgroundColor"):
+                    item["calendarColor"] = cal["backgroundColor"]
+                events.append(item)
+
+        events.sort(key=_event_start_sort_key)
+        return events
 
     def apply(self, action: Action) -> dict:
         """Apply a validated action and return enough info to undo it."""
@@ -108,8 +179,9 @@ class GoogleCalendarClient:
                 return {"undo": {"type": "delete_event", "event_id": created["id"]}}
 
             case UpdateEvent():
+                cal = action.calendar_id
                 before = self._service.events().get(
-                    calendarId=self._calendar_id, eventId=action.event_id
+                    calendarId=cal, eventId=action.event_id
                 ).execute()
 
                 patch_body: dict = {}
@@ -125,12 +197,12 @@ class GoogleCalendarClient:
                     patch_body["colorId"] = action.color_id
 
                 self._service.events().patch(
-                    calendarId=self._calendar_id,
+                    calendarId=cal,
                     eventId=action.event_id,
                     body=patch_body,
                 ).execute()
 
-                undo: dict = {"type": "update_event", "event_id": action.event_id}
+                undo: dict = {"type": "update_event", "event_id": action.event_id, "calendar_id": cal}
                 if action.new_start is not None:
                     undo["new_start"] = before["start"]["dateTime"]
                 if action.new_end is not None:
@@ -140,13 +212,14 @@ class GoogleCalendarClient:
                 return {"undo": undo}
 
             case DeleteEvent():
+                cal = action.calendar_id
                 before = self._service.events().get(
-                    calendarId=self._calendar_id, eventId=action.event_id
+                    calendarId=cal, eventId=action.event_id
                 ).execute()
                 self._service.events().delete(
-                    calendarId=self._calendar_id, eventId=action.event_id
+                    calendarId=cal, eventId=action.event_id
                 ).execute()
-                return {"undo": {"type": "restore_event", "event": _restorable_body(before)}}
+                return {"undo": {"type": "restore_event", "event": _restorable_body(before), "calendar_id": cal}}
 
             case _:
                 raise ValueError(f"{action.type} is not an applyable write action")
@@ -162,13 +235,16 @@ class GoogleCalendarClient:
         """
         match action:
             case UndoDeleteEvent():
-                return self.apply(DeleteEvent(confidence=1.0, event_id=action.event_id))
+                return self.apply(
+                    DeleteEvent(confidence=1.0, event_id=action.event_id, calendar_id=action.calendar_id)
+                )
 
             case UndoUpdateEvent():
                 return self.apply(
                     UpdateEvent(
                         confidence=1.0,
                         event_id=action.event_id,
+                        calendar_id=action.calendar_id,
                         new_start=action.new_start,
                         new_end=action.new_end,
                         color_id=action.color_id,
@@ -177,6 +253,6 @@ class GoogleCalendarClient:
 
             case UndoRestoreEvent():
                 created = self._service.events().insert(
-                    calendarId=self._calendar_id, body=action.event
+                    calendarId=action.calendar_id, body=action.event
                 ).execute()
-                return {"undo": {"type": "delete_event", "event_id": created["id"]}}
+                return {"undo": {"type": "delete_event", "event_id": created["id"], "calendar_id": action.calendar_id}}

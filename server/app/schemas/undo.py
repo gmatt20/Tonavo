@@ -19,6 +19,7 @@ class UndoDeleteEvent(BaseModel):
 
     type: Literal["delete_event"] = "delete_event"
     event_id: str
+    calendar_id: str = "primary"
 
 
 class UndoUpdateEvent(BaseModel):
@@ -26,6 +27,7 @@ class UndoUpdateEvent(BaseModel):
 
     type: Literal["update_event"] = "update_event"
     event_id: str
+    calendar_id: str = "primary"
     new_start: datetime | None = None
     new_end: datetime | None = None
     color_id: str | None = None
@@ -39,6 +41,7 @@ class UndoRestoreEvent(BaseModel):
 
     type: Literal["restore_event"] = "restore_event"
     event: dict
+    calendar_id: str = "primary"
 
 
 UndoAction = Annotated[

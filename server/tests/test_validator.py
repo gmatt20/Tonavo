@@ -49,6 +49,31 @@ def test_update_known_event_is_ok():
     assert result.status == ValidationStatus.OK
 
 
+def test_update_resolves_the_owning_calendar_from_the_event_list():
+    # A move on a shared calendar must carry that calendar's id forward, so
+    # the eventual write (and its undo) target the right calendar — not
+    # primary, where the event isn't.
+    action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW, new_end=LATER)
+    result = ActionValidator().validate(
+        action,
+        existing_event_ids={"evt_1"},
+        events=[{**_existing("evt_1"), "calendarId": "work@example.com"}],
+    )
+    assert result.status == ValidationStatus.OK
+    assert action.calendar_id == "work@example.com"
+
+
+def test_delete_resolves_the_owning_calendar_too():
+    action = DeleteEvent(confidence=0.9, event_id="evt_1")
+    result = ActionValidator().validate(
+        action,
+        existing_event_ids={"evt_1"},
+        events=[{**_existing("evt_1"), "calendarId": "work@example.com"}],
+    )
+    assert result.status == ValidationStatus.NEEDS_CONFIRMATION
+    assert action.calendar_id == "work@example.com"
+
+
 def test_update_color_only_is_ok():
     action = UpdateEvent(confidence=0.9, event_id="evt_1", color_id="5")
     result = ActionValidator().validate(action, existing_event_ids={"evt_1"})
