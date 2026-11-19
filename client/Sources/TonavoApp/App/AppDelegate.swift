@@ -37,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var currentHistoryEntryID: UUID?
     /// The newest calendar-preview fetch — see `refreshCalendarPreview`.
     private var previewRequestID = UUID()
+    /// When the hotkey was released for the command currently in flight —
+    /// the start of the "key release to calendar change" budget
+    /// (~1s for a simple command). `nil` whenever nothing is
+    /// in flight. Logged, not persisted or sent anywhere.
+    private var keyReleaseTime: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Restore the saved session before choosing the first window, so
@@ -356,6 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.firstConversation.receive(message, attemptID: firstAttempt)
                 }
                 self.conversation.append(ConversationTurn(message: message), conversationID: conversationID)
+                self.logKeyReleaseLatency(for: message.transcript)
                 await self.present(message)
             }
         }
@@ -436,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func endSession() async {
         guard session != nil else { return } // beginSession bailed out (e.g. not signed in)
+        keyReleaseTime = Date() // start of the budget — see logLatencyIfInFlight(_:)
         await audio.stop()
         overlay.model.state = .working
         overlay.model.workingStatus = "Thinking…" // the default, until the server reports a real step
@@ -863,6 +870,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             self.refreshTodayStrip()
         }
+    }
+
+    /// Logs the real "key release to calendar change" latency Tonavo
+    /// targets (~1s for a simple command) — hotkey release through STT,
+    /// the intent model, and (for a write) the real Google Calendar call,
+    /// all inclusive. Debug-only, console-only: a measurement tool for
+    /// development, not telemetry sent anywhere.
+    private func logKeyReleaseLatency(for transcript: String) {
+        #if DEBUG
+        guard let keyReleaseTime else { return }
+        self.keyReleaseTime = nil
+        let elapsedMs = Int(Date().timeIntervalSince(keyReleaseTime) * 1000)
+        let label = transcript.count > 60 ? String(transcript.prefix(60)) + "…" : transcript
+        print("⏱ Tonavo latency: \(elapsedMs)ms — \"\(label)\"")
+        #endif
     }
 
     private func speakIfEnabled(_ text: String) {
