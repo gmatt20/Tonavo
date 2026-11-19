@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.intent.accuracy import score_case
 from app.schemas.actions import (
+    Attendee,
     BlockTime,
     CreateEvent,
     DeleteEvent,
@@ -180,3 +181,64 @@ def test_a_flagged_action_satisfies_an_ambiguous_case():
 def test_confidently_acting_on_an_ambiguous_reference_fails():
     action = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NOW)
     assert not score_case([], [action], expect_ambiguous=True).passed
+
+
+def test_create_with_the_expected_guests_matches():
+    action = CreateEvent(confidence=0.9, event=EventDetails(
+        title="Lunch with Sam", start=NOW, end=LATER,
+        attendees=[Attendee(email="sam@example.com")],
+    ))
+    result = score_case([{
+        "type": "create_event", "title": "Lunch with Sam", "start": NOW,
+        "attendees": ["sam@example.com"],
+    }], [action])
+    assert result.passed
+
+
+def test_create_with_a_missing_guest_fails():
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Lunch with Sam", start=NOW, end=LATER))
+    result = score_case([{
+        "type": "create_event", "title": "Lunch with Sam", "start": NOW,
+        "attendees": ["sam@example.com"],
+    }], [action])
+    assert not result.passed
+
+
+def test_create_with_an_extra_guest_fails():
+    action = CreateEvent(confidence=0.9, event=EventDetails(
+        title="Lunch", start=NOW, end=LATER,
+        attendees=[Attendee(email="sam@example.com"), Attendee(email="lee@example.com")],
+    ))
+    result = score_case([{
+        "type": "create_event", "title": "Lunch", "start": NOW,
+        "attendees": ["sam@example.com"],
+    }], [action])
+    assert not result.passed
+
+
+def test_create_location_matches_loosely():
+    action = CreateEvent(confidence=0.9, event=EventDetails(
+        title="Kickoff", start=NOW, end=LATER, location="The office",
+    ))
+    result = score_case([{
+        "type": "create_event", "title": "Kickoff", "start": NOW, "location": "office",
+    }], [action])
+    assert result.passed
+
+
+def test_create_missing_location_fails():
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Kickoff", start=NOW, end=LATER))
+    result = score_case([{
+        "type": "create_event", "title": "Kickoff", "start": NOW, "location": "office",
+    }], [action])
+    assert not result.passed
+
+
+def test_create_description_matches_loosely():
+    action = CreateEvent(confidence=0.9, event=EventDetails(
+        title="Design sync", start=NOW, end=LATER, description="Bring the Q4 deck",
+    ))
+    result = score_case([{
+        "type": "create_event", "title": "Design sync", "start": NOW, "description": "Q4 deck",
+    }], [action])
+    assert result.passed

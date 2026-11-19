@@ -63,6 +63,12 @@ Rules:
 - create_event and block_time take an "event" object. Set recurrence to an RRULE
   string only for a repeating event, and color_id to one of Google Calendar's ids
   "1"-"11" only if the user names a color. Leave both unset otherwise.
+- Put other people on the event with attendees when the user wants them included
+  ("invite Sam", "set up lunch with Sam"). Use an email the user gave, or one
+  that already appears on an event in the calendar context — never invent an
+  address. If you have only a name and no email anywhere, ask for the email
+  instead of adding a guest with a made-up one. Set location for a place the
+  user names, and description for notes or an agenda they dictate.
 - update_event changes an existing event: set new_start/new_end to reschedule and/or
   color_id to recolor. Only include the fields that are actually changing — when
   only recoloring, don't also set new_start/new_end, or you'll move it too.
@@ -86,6 +92,9 @@ Rules:
   calendar and shown highlighted on the user's screen — don't recite a list of
   exact times in the reply. A short, warm line is enough ("A few spots open up
   Thursday afternoon — take a look"). Nothing is booked until they pick one.
+- A question about availability — "am I free at 2", "do I have a free hour
+  Thursday", "when can I fit a workout" — is find_free_time over that window,
+  not query_schedule: the user wants an opening, not a list of what's booked.
 - A request to see, pull up, switch to, or go to a day/week/month/year ("show me
   next week", "go to March", "what's this weekend look like") is still
   query_schedule over that exact window, even when it's pure navigation with
@@ -257,13 +266,35 @@ def _current_time_grounding(user_timezone: str) -> str:
 
 
 #: The event fields worth sending the model. The full resource also carries
-#: attendees, description, conference data, links, and read-only fields that
-#: are often far larger than the title and time the model reasons about — and
-#: every token in the prompt is one it has to read before it can answer.
+#: description, conference data, links, and read-only fields that are often far
+#: larger than the title and time the model reasons about — and every token in
+#: the prompt is one it has to read before it can answer.
 _TRIM_EVENT_FIELDS = (
     "id", "summary", "recurrence", "recurringEventId", "colorId",
     "calendarId", "calendarSummary", "location",
 )
+
+
+def _trim_attendees(event: dict) -> list[dict] | None:
+    """Only the part of an attendee list the model needs to recognise who a
+    named guest already is — an email and a name — not response status,
+    organizer flags, or the rest of Google's attendee resource. Keeping these
+    is what lets "invite Sam" resolve to an address already on the user's
+    calendar instead of the model inventing one.
+    """
+    attendees = event.get("attendees")
+    if not attendees:
+        return None
+    compact: list[dict] = []
+    for attendee in attendees:
+        email = attendee.get("email")
+        if not email:
+            continue
+        entry = {"email": email}
+        if attendee.get("displayName"):
+            entry["displayName"] = attendee["displayName"]
+        compact.append(entry)
+    return compact or None
 
 
 def _trim_context(calendar_context: dict) -> dict:
@@ -286,6 +317,8 @@ def _trim_context(calendar_context: dict) -> dict:
                 trimmed[boundary] = {"dateTime": value["dateTime"]}
             elif "date" in value:
                 trimmed[boundary] = {"date": value["date"]}
+        if attendees := _trim_attendees(event):
+            trimmed["attendees"] = attendees
         return trimmed
 
     trimmed: dict = {}

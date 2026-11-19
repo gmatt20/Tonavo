@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
-from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, UpdateEvent
+from app.schemas.actions import Attendee, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
 from app.schemas.undo import UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
@@ -113,6 +113,57 @@ def test_apply_create_event_omits_time_zone_for_a_fixed_offset_datetime():
     assert "timeZone" not in body["end"]
 
 
+def test_apply_create_event_writes_guests_location_and_notes():
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+
+    action = CreateEvent(confidence=0.9, event=EventDetails(
+        title="Lunch with Sam",
+        start=NOW,
+        end=LATER,
+        attendees=[Attendee(email="sam@example.com")],
+        location="Room 2",
+        description="Bring the Q4 deck",
+    ))
+
+    client.apply(action)
+
+    _, kwargs = service.events().insert.call_args
+    body = kwargs["body"]
+    assert body["attendees"] == [{"email": "sam@example.com"}]
+    assert body["location"] == "Room 2"
+    assert body["description"] == "Bring the Q4 deck"
+
+
+def test_apply_create_event_with_guests_sends_invitations():
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+
+    action = CreateEvent(confidence=0.9, event=EventDetails(
+        title="Lunch with Sam",
+        start=NOW,
+        end=LATER,
+        attendees=[Attendee(email="sam@example.com")],
+    ))
+
+    client.apply(action)
+
+    _, kwargs = service.events().insert.call_args
+    # Without this, Google adds the guest silently — nobody is actually invited.
+    assert kwargs["sendUpdates"] == "all"
+
+
+def test_apply_create_event_without_guests_sends_no_invitation():
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+
+    action = CreateEvent(confidence=0.9, event=EventDetails(title="Focus time", start=NOW, end=LATER))
+    client.apply(action)
+
+    _, kwargs = service.events().insert.call_args
+    assert "sendUpdates" not in kwargs
+
+
 def test_apply_update_event_sets_time_zone_when_the_datetime_carries_a_real_zone():
     client, service = _client_with_mock_service()
     service.events().get().execute.return_value = {
@@ -187,6 +238,57 @@ def test_apply_delete_event_restorable_body_handles_all_day_events():
 
     assert result["undo"]["event"]["start"] == {"date": "2026-11-26"}
     assert result["undo"]["event"]["end"] == {"date": "2026-11-27"}
+
+
+def test_apply_delete_event_with_guests_cancels_with_notification():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "id": "evt_1",
+        "summary": "Design review",
+        "start": {"dateTime": NOW.isoformat()},
+        "end": {"dateTime": LATER.isoformat()},
+        "attendees": [{"email": "lee@example.com"}],
+    }
+
+    client.apply(DeleteEvent(confidence=0.9, event_id="evt_1"))
+
+    _, kwargs = service.events().delete.call_args
+    assert kwargs["sendUpdates"] == "all"
+
+
+def test_apply_delete_event_without_guests_stays_silent():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "id": "evt_1",
+        "summary": "Focus time",
+        "start": {"dateTime": NOW.isoformat()},
+        "end": {"dateTime": LATER.isoformat()},
+    }
+
+    client.apply(DeleteEvent(confidence=0.9, event_id="evt_1"))
+
+    _, kwargs = service.events().delete.call_args
+    assert "sendUpdates" not in kwargs
+
+
+def test_restore_body_keeps_guests_location_and_notes():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "id": "evt_1",
+        "summary": "Lunch with Sam",
+        "start": {"dateTime": NOW.isoformat()},
+        "end": {"dateTime": LATER.isoformat()},
+        "attendees": [{"email": "sam@example.com", "displayName": "Sam"}],
+        "location": "Room 2",
+        "description": "Bring the deck",
+    }
+
+    result = client.apply(DeleteEvent(confidence=0.9, event_id="evt_1"))
+
+    restored = result["undo"]["event"]
+    assert restored["attendees"] == [{"email": "sam@example.com"}]
+    assert restored["location"] == "Room 2"
+    assert restored["description"] == "Bring the deck"
 
 
 def test_undo_delete_event_deletes_the_recreated_event_and_returns_a_redo():

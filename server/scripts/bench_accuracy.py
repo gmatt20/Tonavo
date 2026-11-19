@@ -70,7 +70,15 @@ def update(event_id: str, *, new_start=None, new_end=None, color_id=None) -> dic
     return spec
 
 
-def create(title: str, start: datetime, end: datetime | None = None, recurrence: str | None = None) -> dict:
+def create(
+    title: str,
+    start: datetime,
+    end: datetime | None = None,
+    recurrence: str | None = None,
+    attendees: list[str] | None = None,
+    location: str | None = None,
+    description: str | None = None,
+) -> dict:
     """A created event. ``end`` is only asserted when the transcript actually
     pins a duration ("from 9 to 11", "for 30 minutes"); otherwise the model's
     sane-default length is a judgment call, not a correctness failure.
@@ -80,6 +88,12 @@ def create(title: str, start: datetime, end: datetime | None = None, recurrence:
         spec["end"] = end
     if recurrence:
         spec["recurrence"] = recurrence
+    if attendees:
+        spec["attendees"] = attendees
+    if location:
+        spec["location"] = location
+    if description:
+        spec["description"] = description
     return spec
 
 
@@ -120,13 +134,15 @@ def calendar_events() -> list[dict]:
     work = {"calendarId": "work@example.com", "calendarSummary": "Work"}
     return [
         _event("evt_standup_mon", "Standup", at(MON, 9, 30), at(MON, 10), recurringEventId="series_standup"),
-        _event("evt_3pm_mon", "1:1 with Sam", at(MON, 15), at(MON, 16)),
+        _event("evt_3pm_mon", "1:1 with Sam", at(MON, 15), at(MON, 16),
+               attendees=[{"email": "sam@example.com", "displayName": "Sam"}]),
         _event("evt_design_tue", "Design review", at(TUE, 10), at(TUE, 11), **work),
         _event("evt_gym_tue", "Gym", at(TUE, 14), at(TUE, 15)),
         _event("evt_standup_wed", "Standup", at(WED, 9, 30), at(WED, 10), recurringEventId="series_standup"),
         _event("evt_lunch_wed", "Lunch with Alex", at(WED, 13), at(WED, 14)),
         _event("evt_projectsync_wed", "Project sync", at(WED, 15), at(WED, 16), **work),
-        _event("evt_1on1_thu", "1:1 with Sam", at(THU, 16), at(THU, 17)),
+        _event("evt_1on1_thu", "1:1 with Sam", at(THU, 16), at(THU, 17),
+               attendees=[{"email": "sam@example.com", "displayName": "Sam"}]),
         _event("evt_sync_fri", "Team sync", at(FRI, 9), at(FRI, 10), **work),
         _event("evt_dentist_sat", "Dentist appointment", at(SAT, 10), at(SAT, 11)),
     ]
@@ -187,6 +203,19 @@ CASES: list[Case] = [
     ]),
     Case("Block my afternoon tomorrow from 1 to 4 for deep work.", [block("Deep work", at(TUE, 13), at(TUE, 16))]),
     Case("Add a coffee break tomorrow at 3 for 30 minutes.", [create("Coffee break", at(TUE, 15), at(TUE, 15, 30))]),
+    # Guests, location, and notes — what makes scheduling with other people work.
+    Case(
+        "Set up lunch with Sam on Thursday at noon and invite him.",
+        [create("Lunch with Sam", at(THU, 12), attendees=["sam@example.com"])],
+    ),
+    Case(
+        "Book a project kickoff Monday at 2 at the office.",
+        [create("Project kickoff", at(MON, 14), location="office")],
+    ),
+    Case(
+        "Schedule a design sync Tuesday at 4 with the note bring the Q4 deck.",
+        [create("Design sync", at(TUE, 16), description="bring the Q4 deck")],
+    ),
     # Moving events.
     Case("Move my 3pm to Thursday at 3.", [update("evt_3pm_mon", new_start=at(THU, 15), new_end=at(THU, 16))]),
     Case("Move the design review to 2pm.", [update("evt_design_tue", new_start=at(TUE, 14), new_end=at(TUE, 15))]),

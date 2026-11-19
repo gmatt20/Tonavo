@@ -68,6 +68,12 @@ def _event_body(details: EventDetails) -> dict:
         body["recurrence"] = [details.recurrence]
     if details.color_id:
         body["colorId"] = details.color_id
+    if details.attendees:
+        body["attendees"] = [{"email": attendee.email} for attendee in details.attendees]
+    if details.location:
+        body["location"] = details.location
+    if details.description:
+        body["description"] = details.description
     return body
 
 
@@ -88,6 +94,14 @@ def _restorable_body(event: dict) -> dict:
         body["colorId"] = event["colorId"]
     if event.get("recurrence"):
         body["recurrence"] = event["recurrence"]
+    if event.get("attendees"):
+        body["attendees"] = [
+            {"email": attendee["email"]} for attendee in event["attendees"] if attendee.get("email")
+        ]
+    if event.get("location"):
+        body["location"] = event["location"]
+    if event.get("description"):
+        body["description"] = event["description"]
     return body
 
 
@@ -172,10 +186,15 @@ class GoogleCalendarClient:
         """Apply a validated action and return enough info to undo it."""
         match action:
             case CreateEvent() | BlockTime():
-                created = self._service.events().insert(
-                    calendarId=self._calendar_id,
-                    body=_event_body(action.event),
-                ).execute()
+                insert_args: dict = {
+                    "calendarId": self._calendar_id,
+                    "body": _event_body(action.event),
+                }
+                # Adding a guest only actually invites them if Google sends the
+                # notification — the API's default is to add them silently.
+                if action.event.attendees:
+                    insert_args["sendUpdates"] = "all"
+                created = self._service.events().insert(**insert_args).execute()
                 return {"undo": {"type": "delete_event", "event_id": created["id"]}}
 
             case UpdateEvent():
@@ -216,9 +235,12 @@ class GoogleCalendarClient:
                 before = self._service.events().get(
                     calendarId=cal, eventId=action.event_id
                 ).execute()
-                self._service.events().delete(
-                    calendarId=cal, eventId=action.event_id
-                ).execute()
+                delete_args: dict = {"calendarId": cal, "eventId": action.event_id}
+                # Guests were invited, so tell them it's off rather than leaving
+                # a meeting on their calendar that no longer exists.
+                if before.get("attendees"):
+                    delete_args["sendUpdates"] = "all"
+                self._service.events().delete(**delete_args).execute()
                 return {"undo": {"type": "restore_event", "event": _restorable_body(before), "calendar_id": cal}}
 
             case _:
@@ -252,7 +274,8 @@ class GoogleCalendarClient:
                 )
 
             case UndoRestoreEvent():
-                created = self._service.events().insert(
-                    calendarId=action.calendar_id, body=action.event
-                ).execute()
+                insert_args: dict = {"calendarId": action.calendar_id, "body": action.event}
+                if action.event.get("attendees"):
+                    insert_args["sendUpdates"] = "all"
+                created = self._service.events().insert(**insert_args).execute()
                 return {"undo": {"type": "delete_event", "event_id": created["id"], "calendar_id": action.calendar_id}}

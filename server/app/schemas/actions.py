@@ -27,6 +27,17 @@ class ActionType(str, Enum):
     QUERY_SCHEDULE = "query_schedule"
 
 
+class Attendee(BaseModel):
+    """A guest to invite. The email is required — Google can't invite someone
+    by name alone — and the intent model is told never to invent an address.
+    """
+
+    email: str = Field(
+        description="Guest's email address: only one the user gave or one that "
+        "already appears in the calendar context, never a guessed address."
+    )
+
+
 class EventDetails(BaseModel):
     """Mirrors the Google Calendar event fields we let the model set. Shared
     by every action that creates or changes an event — one place to extend
@@ -44,6 +55,17 @@ class EventDetails(BaseModel):
     color_id: str | None = Field(
         default=None,
         description='Google Calendar\'s predefined event color, "1" through "11". Omit to use the calendar default.',
+    )
+    attendees: list[Attendee] | None = Field(
+        default=None,
+        description="Guests to invite. Omit unless the user wants other people on "
+        "the event; use only an email they gave or one already in the calendar context.",
+    )
+    location: str | None = Field(
+        default=None, description="Where the event happens, when the user names a place."
+    )
+    description: str | None = Field(
+        default=None, description="Notes or agenda for the event, when the user gives any."
     )
 
 

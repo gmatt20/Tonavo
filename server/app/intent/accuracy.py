@@ -123,13 +123,21 @@ def _matches(spec: dict, action: Action) -> bool:
 
 
 def _matches_create(spec: dict, event) -> bool:
-    if "title" in spec and not _title_matches(spec["title"], event.title):
+    if "title" in spec and not _text_matches(spec["title"], event.title):
         return False
     if not _time_matches(spec.get("start"), event.start):
         return False
     if not _time_matches(spec.get("end"), event.end):
         return False
     if "recurrence" in spec and not _recurrence_matches(spec["recurrence"], event.recurrence):
+        return False
+    if "attendees" in spec:
+        produced = {attendee.email for attendee in (event.attendees or [])}
+        if produced != set(spec["attendees"]):
+            return False
+    if "location" in spec and not _text_matches(spec["location"], event.location):
+        return False
+    if "description" in spec and not _text_matches(spec["description"], event.description):
         return False
     return True
 
@@ -178,10 +186,10 @@ def _time_matches(expected: datetime | None, actual: datetime | None) -> bool:
     return abs(actual - expected) <= TIME_TOLERANCE
 
 
-def _title_matches(expected: str, produced: str | None) -> bool:
+def _text_matches(expected: str, produced: str | None) -> bool:
     want = _normalize_title(expected)
     got = _normalize_title(produced or "")
-    return bool(want) and (want == got or want in got or got in want)
+    return bool(want) and bool(got) and (want == got or want in got or got in want)
 
 
 def _normalize_title(value: str) -> str:

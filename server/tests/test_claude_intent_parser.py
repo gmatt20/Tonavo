@@ -73,7 +73,10 @@ def test_trim_context_keeps_only_what_the_model_needs():
             "calendarSummary": "Work",
             "location": "Room 2",
             "description": "A long description that must not reach the model",
-            "attendees": [{"email": "a@b.com"}],
+            "attendees": [
+                {"email": "a@b.com", "displayName": "Alex", "responseStatus": "accepted", "organizer": False},
+                {"displayName": "No Email Guest"},
+            ],
             "conferenceData": {"entryPoints": []},
             "htmlLink": "https://calendar.google.com/…",
             "etag": '"abc123"',
@@ -91,8 +94,12 @@ def test_trim_context_keeps_only_what_the_model_needs():
     assert event["calendarSummary"] == "Work"
     assert event["location"] == "Room 2"
     assert event["recurrence"] == ["RRULE:FREQ=WEEKLY"]
+    # Attendees are kept, but only the email + name the model needs to
+    # recognise a guest — not response status, organizer flags, or an entry
+    # with no email (Google can't invite one anyway).
+    assert event["attendees"] == [{"email": "a@b.com", "displayName": "Alex"}]
     # The bulky, irrelevant fields are gone.
-    for dropped in ("description", "attendees", "conferenceData", "htmlLink", "etag"):
+    for dropped in ("description", "conferenceData", "htmlLink", "etag"):
         assert dropped not in event
     # The timeZone on a boundary is dropped too — the model is handed the
     # zone separately and told never to do its own conversion.
