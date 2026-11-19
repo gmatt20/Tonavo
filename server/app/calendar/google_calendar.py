@@ -8,11 +8,19 @@ from datetime import datetime
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from app.auth.google_tokens import get_refresh_token
 from app.calendar.credentials import credentials_from_refresh_token
 from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
-from app.schemas.undo import UndoAction, UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
+from app.schemas.undo import (
+    UndoAction,
+    UndoDeleteEvent,
+    UndoDeletePlan,
+    UndoRestoreEvent,
+    UndoRestorePlan,
+    UndoUpdateEvent,
+)
 
 logger = logging.getLogger("tonavo")
 
@@ -103,6 +111,17 @@ def _restorable_body(event: dict) -> dict:
     if event.get("description"):
         body["description"] = event["description"]
     return body
+
+
+def _block_body(block: dict) -> dict:
+    """The Google body for one proposed plan block. Plans are never recurring,
+    so the ISO offset alone places the event — no separate timeZone needed.
+    """
+    return {
+        "summary": block["title"],
+        "start": {"dateTime": block["start"]},
+        "end": {"dateTime": block["end"]},
+    }
 
 
 class GoogleCalendarClient:
@@ -246,6 +265,29 @@ class GoogleCalendarClient:
             case _:
                 raise ValueError(f"{action.type} is not an applyable write action")
 
+    def apply_plan(self, blocks: list[dict], calendar_id: str | None = None) -> dict:
+        """Create every proposed block as an event, returning one undo that
+        removes the whole plan as a unit — accept and undo are one act."""
+        cal = calendar_id or self._calendar_id
+        created_ids = self._create_blocks(cal, blocks)
+        return {
+            "undo": {
+                "type": "delete_plan",
+                "calendar_id": cal,
+                "event_ids": created_ids,
+                "blocks": blocks,
+            }
+        }
+
+    def _create_blocks(self, calendar_id: str, blocks: list[dict]) -> list[str]:
+        created_ids: list[str] = []
+        for block in blocks:
+            created = self._service.events().insert(
+                calendarId=calendar_id, body=_block_body(block)
+            ).execute()
+            created_ids.append(created["id"])
+        return created_ids
+
     def undo(self, action: UndoAction) -> dict:
         """Runs the inverse of a previously applied action, and returns the
         inverse of *that* too — so undoing an undo redoes the original
@@ -279,3 +321,31 @@ class GoogleCalendarClient:
                     insert_args["sendUpdates"] = "all"
                 created = self._service.events().insert(**insert_args).execute()
                 return {"undo": {"type": "delete_event", "event_id": created["id"], "calendar_id": action.calendar_id}}
+
+            case UndoDeletePlan():
+                for event_id in action.event_ids:
+                    try:
+                        self._service.events().delete(
+                            calendarId=action.calendar_id, eventId=event_id
+                        ).execute()
+                    except HttpError:
+                        # One already-gone block shouldn't abort the whole undo.
+                        continue
+                return {
+                    "undo": {
+                        "type": "restore_plan",
+                        "calendar_id": action.calendar_id,
+                        "blocks": action.blocks,
+                    }
+                }
+
+            case UndoRestorePlan():
+                created_ids = self._create_blocks(action.calendar_id, action.blocks)
+                return {
+                    "undo": {
+                        "type": "delete_plan",
+                        "calendar_id": action.calendar_id,
+                        "event_ids": created_ids,
+                        "blocks": action.blocks,
+                    }
+                }

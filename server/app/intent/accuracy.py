@@ -31,6 +31,7 @@ from app.schemas.actions import (
     CreateEvent,
     DeleteEvent,
     FindFreeTime,
+    PlanWeek,
     QuerySchedule,
     UpdateEvent,
 )
@@ -123,6 +124,8 @@ def _matches(spec: dict, action: Action) -> bool:
         return isinstance(action, QuerySchedule) and _matches_read(spec, action)
     if spec_type == "find_free_time":
         return isinstance(action, FindFreeTime) and _matches_read(spec, action)
+    if spec_type == "plan_week":
+        return isinstance(action, PlanWeek) and _matches_plan(spec, action)
     return False
 
 
@@ -166,6 +169,18 @@ def _matches_update(spec: dict, action: UpdateEvent) -> bool:
                 return False
         elif action.color_id != wanted:
             return False
+    return True
+
+
+def _matches_plan(spec: dict, action: PlanWeek) -> bool:
+    """Check a plan's goals by title and count, not its resolved times — the
+    planner, not the model, decides those."""
+    expected = spec.get("goals")
+    if expected is not None:
+        for title, count in expected.items():
+            match = next((goal for goal in action.goals if _text_matches(title, goal.title)), None)
+            if match is None or match.count != count:
+                return False
     return True
 
 

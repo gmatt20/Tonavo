@@ -243,6 +243,11 @@ CASES: list[Case] = [
             scope="series", new_start=at(MON, 10), new_end=at(MON, 10, 30),
         )],
     ),
+    # Planning a week from a goal.
+    Case(
+        "I need gym three times, two afternoons on the project, and Friday evening free.",
+        [{"type": "plan_week", "goals": {"Gym": 3, "Project": 2}}],
+    ),
     # Deleting events.
     Case("Cancel my dentist appointment.", [delete("evt_dentist_sat")]),
     Case("Delete the design review.", [delete("evt_design_tue")]),

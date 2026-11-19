@@ -10,9 +10,11 @@ from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user
 from app.auth.supabase import verify_session
+from app.calendar.brief import morning_fix
 from app.calendar.context import fetch_calendar_context
 from app.calendar.free_time import find_alternative_slots, find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
+from app.calendar.planner import BlockGoal, plan_week
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
@@ -21,7 +23,7 @@ from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
 from app.routes.history import router as history_router
 from app.routes.speak import router as speak_router
-from app.schemas.actions import Action, ActionType, BlockTime, CreateEvent, DeleteEvent, FindFreeTime, QuerySchedule, UpdateEvent
+from app.schemas.actions import Action, ActionType, BlockTime, CreateEvent, DeleteEvent, FindFreeTime, PlanWeek, QuerySchedule, UpdateEvent
 from app.stt.deepgram import DeepgramTranscriber
 from app.tts.deepgram import DeepgramSpeaker
 from app.validator import ActionValidator, ValidatedAction, ValidationStatus, proposed_interval
@@ -101,6 +103,8 @@ async def _apply_validated(
             slots = find_candidate_slots(v.action.window_start, v.action.window_end, v.action.duration_minutes, events)
             if slots:
                 result["candidate_slots"] = _slot_payload(slots)
+        elif v.status == ValidationStatus.OK and isinstance(v.action, PlanWeek):
+            result["proposed_blocks"] = _planned_blocks(v.action, events)
         elif v.status == ValidationStatus.NEEDS_CONFIRMATION:
             slots = _alternatives_for(v.action, events)
             if slots:
@@ -133,6 +137,34 @@ def _alternatives_for(action: Action, events: list[dict]) -> list[dict]:
         now=datetime.now(timezone.utc),
         ignoring_event_id=action.event_id if isinstance(action, UpdateEvent) else None,
     )
+
+
+def _planned_blocks(action: PlanWeek, events: list[dict]) -> list[dict]:
+    """Turn a planning goal into concrete, conflict-free blocks — the "see it
+    before it happens" half of a plan. Nothing is written here."""
+    goals = [
+        BlockGoal(
+            title=goal.title,
+            count=goal.count,
+            duration_minutes=goal.duration_minutes,
+            time_of_day=goal.time_of_day,
+            preferred_days=tuple(goal.preferred_days) if goal.preferred_days else None,
+        )
+        for goal in action.goals
+    ]
+    keep_free = [(window.start, window.end) for window in action.keep_free]
+    blocks = plan_week(
+        action.window_start,
+        action.window_end,
+        goals,
+        events=events,
+        now=datetime.now(timezone.utc),
+        keep_free=keep_free,
+    )
+    return [
+        {"title": block.title, "start": block.start.isoformat(), "end": block.end.isoformat()}
+        for block in blocks
+    ]
 
 
 def _final_reply(model_reply: str, results: list[dict]) -> str:
@@ -181,6 +213,8 @@ def _compute_focus_window(actions: list[Action]) -> tuple[datetime, datetime] | 
                 if action.new_end is not None:
                     dates.append(action.new_end)
             case FindFreeTime() | QuerySchedule():
+                dates += [action.window_start, action.window_end]
+            case PlanWeek():
                 dates += [action.window_start, action.window_end]
             case DeleteEvent():
                 pass
@@ -260,8 +294,14 @@ async def _resolve_command(
         )
         if has_writes:
             await status("Updating your calendar…")
+        if any(v.status == ValidationStatus.OK and isinstance(v.action, PlanWeek) for v in validated):
+            await status("Finding time in your week…")
         results = await _apply_validated(calendar, validated, calendar_context["events"])
         reply = _final_reply(intent_result.reply, results)
+        # One short, concrete nudge when today is actually back to back — the
+        # thing that makes a morning rundown worth asking for.
+        if fix := morning_fix(intent_result.actions, calendar_context["events"], user_timezone):
+            reply = f"{reply} {fix}"
         await status("Responding…")
     except Exception:
         if speculative_audio is not None:

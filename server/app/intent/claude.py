@@ -15,6 +15,7 @@ from app.schemas.actions import (
     DeleteEvent,
     FindFreeTime,
     IntentResult,
+    PlanWeek,
     QuerySchedule,
     UpdateEvent,
 )
@@ -89,6 +90,13 @@ Rules:
   shifting a series. Use the default scope="occurrence" and one action per
   instance when the user bounds it to specific dates ("cancel my standups
   today", "move Wednesday's standup").
+- When the user describes a goal for the week rather than a single event ("I
+  need gym three times, two afternoons on the project, and Friday evening
+  free"), emit one plan_week action: one goal per kind of thing (title, how many
+  times, how long, roughly when — morning/afternoon/evening/any), plus any
+  windows to keep free. Set window_start/window_end to the week being planned.
+  Do not pick specific times yourself — the server finds the real free time and
+  shows the proposed blocks.
 - Always fill "reply": one or two short, natural spoken sentences answering the user
   directly. For a question (find_free_time, query_schedule, or anything with no
   actions), actually answer it by name from the calendar context — e.g. list the
@@ -213,6 +221,9 @@ class ClaudeIntentParser(IntentParser):
 
     def __init__(self) -> None:
         self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+        #: Token usage from the most recent call, for the cost-per-command
+        #: benchmark (scripts/bench_latency.py). None until a real call runs.
+        self.last_usage: dict | None = None
 
     async def parse(
         self, transcript: str, calendar_context: dict, user_timezone: str,
@@ -241,6 +252,18 @@ class ClaudeIntentParser(IntentParser):
             tools=[_TOOL],
             tool_choice={"type": "tool", "name": "submit_actions"},
             messages=[{"role": "user", "content": user_content}],
+        )
+
+        usage = getattr(response, "usage", None)
+        self.last_usage = (
+            {
+                "input_tokens": getattr(usage, "input_tokens", 0) or 0,
+                "output_tokens": getattr(usage, "output_tokens", 0) or 0,
+                "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
+                "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+            }
+            if usage is not None
+            else None
         )
 
         tool_use = next(b for b in response.content if b.type == "tool_use")
@@ -364,6 +387,12 @@ def _localize_action_times(actions: list[Action], user_timezone: str) -> None:
             case FindFreeTime() | QuerySchedule():
                 action.window_start = localize(action.window_start)
                 action.window_end = localize(action.window_end)
+            case PlanWeek():
+                action.window_start = localize(action.window_start)
+                action.window_end = localize(action.window_end)
+                for window in action.keep_free:
+                    window.start = localize(window.start)
+                    window.end = localize(window.end)
             case DeleteEvent():
                 pass
 

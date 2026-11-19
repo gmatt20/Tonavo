@@ -7,7 +7,7 @@ import pytest
 
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
 from app.schemas.actions import Attendee, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
-from app.schemas.undo import UndoDeleteEvent, UndoRestoreEvent, UndoUpdateEvent
+from app.schemas.undo import UndoDeleteEvent, UndoDeletePlan, UndoRestoreEvent, UndoRestorePlan, UndoUpdateEvent
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
 LATER = datetime(2026, 11, 1, 16, 0, tzinfo=timezone.utc)
@@ -412,3 +412,57 @@ def test_list_events_falls_back_to_primary_when_no_calendar_is_readable():
     assert [e["id"] for e in events] == ["e1"]
     # The fallback reads the client's own primary id, not "nothing".
     assert client._list_events_for.call_args[0][0] == "primary"
+
+
+# --- Plans -----------------------------------------------------------------
+
+
+def _plan_blocks() -> list[dict]:
+    return [
+        {"title": "Gym", "start": NOW.isoformat(), "end": LATER.isoformat()},
+        {"title": "Project", "start": LATER.isoformat(), "end": LATER.isoformat()},
+    ]
+
+
+def test_apply_plan_creates_every_block_and_returns_one_undo():
+    client, service = _client_with_mock_service()
+    service.events().insert.return_value.execute.side_effect = [{"id": "e1"}, {"id": "e2"}]
+    blocks = _plan_blocks()
+
+    result = client.apply_plan(blocks, calendar_id="work@example.com")
+
+    assert service.events().insert.call_count == 2
+    first = service.events().insert.call_args_list[0].kwargs
+    assert first["calendarId"] == "work@example.com"
+    assert first["body"]["summary"] == "Gym"
+    assert result["undo"] == {
+        "type": "delete_plan",
+        "calendar_id": "work@example.com",
+        "event_ids": ["e1", "e2"],
+        "blocks": blocks,
+    }
+
+
+def test_undo_delete_plan_deletes_every_created_event():
+    client, service = _client_with_mock_service()
+    blocks = _plan_blocks()
+
+    result = client.undo(
+        UndoDeletePlan(calendar_id="work@example.com", event_ids=["e1", "e2"], blocks=blocks)
+    )
+
+    assert service.events().delete.call_count == 2
+    assert result["undo"] == {"type": "restore_plan", "calendar_id": "work@example.com", "blocks": blocks}
+
+
+def test_undo_restore_plan_recreates_the_blocks():
+    client, service = _client_with_mock_service()
+    service.events().insert.return_value.execute.side_effect = [{"id": "e1"}, {"id": "e2"}]
+    blocks = _plan_blocks()
+
+    result = client.undo(UndoRestorePlan(calendar_id="primary", blocks=blocks))
+
+    assert service.events().insert.call_count == 2
+    assert result["undo"] == {
+        "type": "delete_plan", "calendar_id": "primary", "event_ids": ["e1", "e2"], "blocks": blocks,
+    }

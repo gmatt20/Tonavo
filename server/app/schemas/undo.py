@@ -44,7 +44,26 @@ class UndoRestoreEvent(BaseModel):
     calendar_id: str = "primary"
 
 
+class UndoDeletePlan(BaseModel):
+    """Undoes an applied plan by deleting every event it created — one unit,
+    one undo, however many blocks the plan held."""
+
+    type: Literal["delete_plan"] = "delete_plan"
+    calendar_id: str = "primary"
+    event_ids: list[str]
+    #: The original blocks, kept so undoing this undo can re-create them.
+    blocks: list[dict] = Field(default_factory=list)
+
+
+class UndoRestorePlan(BaseModel):
+    """Redoes a plan-delete by re-creating its blocks."""
+
+    type: Literal["restore_plan"] = "restore_plan"
+    calendar_id: str = "primary"
+    blocks: list[dict]
+
+
 UndoAction = Annotated[
-    UndoDeleteEvent | UndoUpdateEvent | UndoRestoreEvent,
+    UndoDeleteEvent | UndoUpdateEvent | UndoRestoreEvent | UndoDeletePlan | UndoRestorePlan,
     Field(discriminator="type"),
 ]

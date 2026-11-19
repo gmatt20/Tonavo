@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app.auth.dependencies import current_user
 from app.calendar.context import fetch_calendar_context
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
-from app.schemas.actions import Action, DeleteEvent, UpdateEvent
+from app.schemas.actions import Action, DeleteEvent, ProposedBlock, UpdateEvent
 from app.schemas.undo import UndoAction
 
 router = APIRouter(prefix="/actions", tags=["actions"])
@@ -25,6 +25,31 @@ class ConfirmPayload(BaseModel):
 
 class UndoPayload(BaseModel):
     undo: UndoAction
+
+
+class ApplyPlanPayload(BaseModel):
+    blocks: list[ProposedBlock]
+    calendar_id: str | None = None
+
+
+@router.post("/apply-plan")
+async def apply_plan(payload: ApplyPlanPayload, user: dict = Depends(current_user)) -> dict:
+    """Books a whole proposed week as one unit, after the user accepted it.
+    Returns a single undo that removes every block it created.
+    """
+    try:
+        calendar = await GoogleCalendarClient.for_user(user["id"])
+    except NoLinkedGoogleAccount as exc:
+        return {"status": "failed", "reason": str(exc)}
+    except HttpError as exc:
+        return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}
+
+    blocks = [block.model_dump(mode="json") for block in payload.blocks]
+    try:
+        applied = await asyncio.to_thread(calendar.apply_plan, blocks, payload.calendar_id)
+        return {"status": "applied", "undo": applied["undo"]}
+    except HttpError as exc:
+        return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}
 
 
 @router.post("/confirm")

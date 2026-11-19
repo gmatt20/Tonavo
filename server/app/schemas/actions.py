@@ -25,6 +25,7 @@ class ActionType(str, Enum):
     BLOCK_TIME = "block_time"
     FIND_FREE_TIME = "find_free_time"
     QUERY_SCHEDULE = "query_schedule"
+    PLAN_WEEK = "plan_week"
 
 
 class Attendee(BaseModel):
@@ -134,8 +135,53 @@ class QuerySchedule(ActionBase):
     is_destructive: Literal[False] = False
 
 
+class PlanGoal(BaseModel):
+    """One kind of thing to make room for in the planned week."""
+
+    title: str = Field(description='What to block, e.g. "Gym".')
+    count: int = Field(default=1, ge=1, le=14, description="How many times this week.")
+    duration_minutes: int = Field(
+        default=60, ge=15, le=480, description="How long each block should be, in minutes."
+    )
+    time_of_day: Literal["morning", "afternoon", "evening", "any"] = Field(
+        default="any", description="Roughly when each block should sit."
+    )
+    preferred_days: list[str] | None = Field(
+        default=None,
+        description='Optional weekday codes like ["MO", "WE"]; omit for any day.',
+    )
+
+
+class PlanWindow(BaseModel):
+    start: datetime
+    end: datetime
+
+
+class ProposedBlock(BaseModel):
+    """A concrete block the planner proposed, and what the client sends back
+    to accept it. Never emitted by the intent model."""
+
+    title: str
+    start: datetime
+    end: datetime
+
+
+class PlanWeek(ActionBase):
+    """A goal for the week, turned into real free-time blocks by the server's
+    planner — never booked directly. The response carries the proposed blocks
+    for the user to review, adjust, and accept as one unit.
+    """
+
+    type: Literal[ActionType.PLAN_WEEK] = ActionType.PLAN_WEEK
+    window_start: datetime
+    window_end: datetime
+    goals: list[PlanGoal]
+    keep_free: list[PlanWindow] = Field(default_factory=list)
+    is_destructive: Literal[False] = False
+
+
 Action = Annotated[
-    CreateEvent | UpdateEvent | DeleteEvent | BlockTime | FindFreeTime | QuerySchedule,
+    CreateEvent | UpdateEvent | DeleteEvent | BlockTime | FindFreeTime | QuerySchedule | PlanWeek,
     Field(discriminator="type"),
 ]
 

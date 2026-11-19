@@ -13,7 +13,17 @@ from app.intent.claude import (
     _localize_action_times,
     _trim_context,
 )
-from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, QuerySchedule, UpdateEvent
+from app.schemas.actions import (
+    CreateEvent,
+    DeleteEvent,
+    EventDetails,
+    FindFreeTime,
+    PlanGoal,
+    PlanWeek,
+    PlanWindow,
+    QuerySchedule,
+    UpdateEvent,
+)
 from datetime import datetime, timezone
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
@@ -229,6 +239,23 @@ def test_localize_action_times_covers_every_action_type_that_carries_a_datetime(
     assert free_time.window_end.tzinfo == ZoneInfo("America/Los_Angeles")
     assert query.window_start.tzinfo == ZoneInfo("America/Los_Angeles")
     assert query.window_end.tzinfo == ZoneInfo("America/Los_Angeles")
+
+
+def test_localize_action_times_covers_plan_week():
+    plan = PlanWeek(
+        confidence=0.9,
+        window_start=NAIVE_START,
+        window_end=NAIVE_END,
+        goals=[PlanGoal(title="Gym", count=3)],
+        keep_free=[PlanWindow(start=NAIVE_START, end=NAIVE_END)],
+    )
+
+    _localize_action_times([plan], "America/Los_Angeles")
+
+    assert plan.window_start.tzinfo == ZoneInfo("America/Los_Angeles")
+    assert plan.window_end.tzinfo == ZoneInfo("America/Los_Angeles")
+    assert plan.keep_free[0].start.tzinfo == ZoneInfo("America/Los_Angeles")
+    assert plan.keep_free[0].end.tzinfo == ZoneInfo("America/Los_Angeles")
 
 
 async def test_parse_localizes_naive_timestamps_from_the_model_before_returning():

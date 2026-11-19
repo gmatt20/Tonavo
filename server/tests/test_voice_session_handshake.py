@@ -9,6 +9,7 @@ from googleapiclient.errors import HttpError
 from datetime import timedelta
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
+from app.calendar.planner import PlannedBlock
 from app.main import (
     _apply_validated,
     _authenticate,
@@ -19,7 +20,7 @@ from app.main import (
     _synthesize_safely,
     app,
 )
-from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, IntentResult, QuerySchedule, UpdateEvent
+from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, IntentResult, PlanGoal, PlanWeek, QuerySchedule, UpdateEvent
 from app.validator import ValidatedAction, ValidationStatus
 
 NOW = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
@@ -126,6 +127,24 @@ async def test_apply_validated_omits_candidate_slots_when_nothing_is_free():
     assert "candidate_slots" not in results[0]
 
 
+@patch("app.main.plan_week")
+async def test_apply_validated_proposes_blocks_for_a_plan(mock_plan):
+    mock_plan.return_value = [PlannedBlock("Gym", NOW, LATER)]
+    action = PlanWeek(
+        confidence=0.9,
+        window_start=NOW,
+        window_end=LATER,
+        goals=[PlanGoal(title="Gym", count=1, duration_minutes=60)],
+    )
+    validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
+
+    results = await _apply_validated(calendar=None, validated=validated, events=[])
+
+    assert results[0]["proposed_blocks"] == [
+        {"title": "Gym", "start": NOW.isoformat(), "end": LATER.isoformat()}
+    ]
+
+
 def test_final_reply_trusts_the_model_when_nothing_failed():
     results = [{"status": "applied"}, {"status": "ok"}]
     assert _final_reply("You have nothing on your calendar today.", results) == (
@@ -168,6 +187,13 @@ def test_compute_focus_window_spans_a_create_events_start_and_end():
 
 def test_compute_focus_window_uses_query_schedule_window():
     action = QuerySchedule(confidence=0.9, window_start=NOW, window_end=LATER)
+    assert _compute_focus_window([action]) == (NOW, LATER)
+
+
+def test_compute_focus_window_uses_a_plan_week_window():
+    action = PlanWeek(
+        confidence=0.9, window_start=NOW, window_end=LATER, goals=[PlanGoal(title="Gym", count=3)]
+    )
     assert _compute_focus_window([action]) == (NOW, LATER)
 
 

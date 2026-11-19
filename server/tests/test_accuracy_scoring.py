@@ -13,6 +13,8 @@ from app.schemas.actions import (
     DeleteEvent,
     EventDetails,
     FindFreeTime,
+    PlanGoal,
+    PlanWeek,
     QuerySchedule,
     UpdateEvent,
 )
@@ -266,3 +268,21 @@ def test_a_series_expectation_accepts_the_master_or_an_occurrence():
         "type": "update_event", "event_id": ["series_1", "evt_occ"], "scope": "series", "new_start": NOW,
     }], [action])
     assert result.passed
+
+
+def test_plan_goals_match_by_title_and_count():
+    action = PlanWeek(
+        confidence=0.9, window_start=NOW, window_end=LATER,
+        goals=[PlanGoal(title="Gym", count=3), PlanGoal(title="Project", count=2)],
+    )
+    result = score_case([{"type": "plan_week", "goals": {"gym": 3, "project": 2}}], [action])
+    assert result.passed
+
+
+def test_plan_with_the_wrong_count_fails():
+    action = PlanWeek(
+        confidence=0.9, window_start=NOW, window_end=LATER,
+        goals=[PlanGoal(title="Gym", count=2)],
+    )
+    result = score_case([{"type": "plan_week", "goals": {"gym": 3}}], [action])
+    assert not result.passed

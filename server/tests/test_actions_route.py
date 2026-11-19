@@ -142,3 +142,24 @@ def test_undo_with_no_linked_google_account_is_reported_cleanly(mock_verify, moc
     body = response.json()
     assert body["status"] == "failed"
     assert "No Google account linked" in body["reason"]
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_apply_plan_books_the_whole_week_as_one_unit(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    undo = {"type": "delete_plan", "calendar_id": "primary", "event_ids": ["e1"], "blocks": []}
+    calendar.apply_plan = MagicMock(return_value={"undo": undo})
+
+    response = client.post(
+        "/actions/apply-plan",
+        json={"blocks": [
+            {"title": "Gym", "start": "2026-11-17T18:00:00Z", "end": "2026-11-17T19:00:00Z"},
+        ]},
+        headers=_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "applied", "undo": undo}
+    calendar.apply_plan.assert_called_once()
