@@ -54,6 +54,25 @@ async def test_apply_validated_applies_ok_write_actions_and_returns_undo():
     assert results[0]["undo"] == {"type": "delete_event", "event_id": "evt_new"}
 
 
+async def test_apply_validated_applies_multiple_writes_in_order():
+    calendar = MagicMock()
+    calendar.apply.side_effect = lambda action: {"undo": {"type": "delete_event", "event_id": action.event.title}}
+
+    actions = [
+        CreateEvent(confidence=0.9, event=EventDetails(title="A", start=NOW, end=LATER)),
+        CreateEvent(confidence=0.9, event=EventDetails(title="B", start=NOW, end=LATER)),
+    ]
+    validated = [ValidatedAction(action=a, status=ValidationStatus.OK) for a in actions]
+
+    results = await _apply_validated(calendar, validated, [])
+
+    # Both writes ran, results come back in the original action order, and each
+    # undo maps to the action that produced it.
+    assert [r["action"]["event"]["title"] for r in results] == ["A", "B"]
+    assert [r["undo"]["event_id"] for r in results] == ["A", "B"]
+    assert calendar.apply.call_count == 2
+
+
 async def test_apply_validated_reports_a_failed_write_without_crashing():
     calendar = MagicMock()
     resp = SimpleNamespace(status=404, reason="Not Found")

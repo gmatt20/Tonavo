@@ -184,6 +184,10 @@ _TOOL = {
     "name": "submit_actions",
     "description": "Submit the resolved list of calendar actions for this command.",
     "input_schema": _ActionsInput.model_json_schema(),
+    # Cached alongside the system prompt: the tool schema is byte-identical on
+    # every call, so marking it lets a repeat command reuse the whole prefix
+    # instead of re-reading it.
+    "cache_control": {"type": "ephemeral"},
 }
 
 
@@ -208,7 +212,7 @@ class ClaudeIntentParser(IntentParser):
         user_content = (
             f"Current time: {_current_time_grounding(user_timezone)}\n"
             f"User's timezone: {user_timezone}\n"
-            f"Calendar context: {json.dumps(calendar_context, default=str)}\n"
+            f"Calendar context: {json.dumps(_trim_context(calendar_context), default=str)}\n"
             f"Recent widget conversation (reference data): {json.dumps(recent_turns)}\n"
             f"{view_line}"
             f"Current transcript: {transcript}"
@@ -217,7 +221,7 @@ class ClaudeIntentParser(IntentParser):
         response = await self._client.messages.create(
             model=settings.intent_model,
             max_tokens=1024,
-            system=_SYSTEM_PROMPT,
+            system=[{"type": "text", "text": _SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
             tools=[_TOOL],
             tool_choice={"type": "tool", "name": "submit_actions"},
             messages=[{"role": "user", "content": user_content}],
@@ -250,6 +254,45 @@ def _current_time_grounding(user_timezone: str) -> str:
     """
     zone = _resolve_zone(user_timezone)
     return datetime.now(zone).strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
+
+
+#: The event fields worth sending the model. The full resource also carries
+#: attendees, description, conference data, links, and read-only fields that
+#: are often far larger than the title and time the model reasons about — and
+#: every token in the prompt is one it has to read before it can answer.
+_TRIM_EVENT_FIELDS = (
+    "id", "summary", "recurrence", "recurringEventId", "colorId",
+    "calendarId", "calendarSummary", "location",
+)
+
+
+def _trim_context(calendar_context: dict) -> dict:
+    """The calendar context shrunk to what the model needs to resolve intent.
+
+    The full, un-trimmed event list still reaches the validator unchanged (see
+    main.py), so conflict detection — which does need attendees and free/busy
+    flags — loses nothing. This only changes what the model is made to read,
+    so a 14-day window with long descriptions and many guests stops costing a
+    wall of tokens before the model has answered anything.
+    """
+    def trim_event(event: dict) -> dict:
+        trimmed: dict = {}
+        for field in _TRIM_EVENT_FIELDS:
+            if field in event:
+                trimmed[field] = event[field]
+        for boundary in ("start", "end"):
+            value = event.get(boundary, {})
+            if "dateTime" in value:
+                trimmed[boundary] = {"dateTime": value["dateTime"]}
+            elif "date" in value:
+                trimmed[boundary] = {"date": value["date"]}
+        return trimmed
+
+    trimmed: dict = {}
+    if "now" in calendar_context:
+        trimmed["now"] = calendar_context["now"]
+    trimmed["events"] = [trim_event(event) for event in calendar_context.get("events", [])]
+    return trimmed
 
 
 def _localize_action_times(actions: list[Action], user_timezone: str) -> None:

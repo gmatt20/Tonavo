@@ -6,9 +6,12 @@ from app.intent.calendar_view import CalendarView
 from app.intent.claude import (
     ClaudeIntentParser,
     _ActionsInput,
+    _SYSTEM_PROMPT,
+    _TOOL,
     _current_time_grounding,
     _fallback_reply,
     _localize_action_times,
+    _trim_context,
 )
 from app.schemas.actions import CreateEvent, DeleteEvent, EventDetails, FindFreeTime, QuerySchedule, UpdateEvent
 from datetime import datetime, timezone
@@ -53,6 +56,76 @@ def test_fallback_reply_for_one_action():
 def test_fallback_reply_for_multiple_actions():
     action = CreateEvent(confidence=0.9, event=EventDetails(title="Coffee", start=NOW, end=LATER))
     assert _fallback_reply([action, action]) == "On it — 2 things."
+
+
+def test_trim_context_keeps_only_what_the_model_needs():
+    full = {
+        "now": NOW.isoformat(),
+        "events": [{
+            "id": "evt_1",
+            "summary": "1:1 with Sam",
+            "start": {"dateTime": NOW.isoformat(), "timeZone": "UTC"},
+            "end": {"dateTime": LATER.isoformat(), "timeZone": "UTC"},
+            "recurrence": ["RRULE:FREQ=WEEKLY"],
+            "recurringEventId": "series_1",
+            "colorId": "3",
+            "calendarId": "work@example.com",
+            "calendarSummary": "Work",
+            "location": "Room 2",
+            "description": "A long description that must not reach the model",
+            "attendees": [{"email": "a@b.com"}],
+            "conferenceData": {"entryPoints": []},
+            "htmlLink": "https://calendar.google.com/…",
+            "etag": '"abc123"',
+        }],
+    }
+
+    trimmed = _trim_context(full)
+
+    event = trimmed["events"][0]
+    assert event["id"] == "evt_1"
+    assert event["summary"] == "1:1 with Sam"
+    assert event["start"] == {"dateTime": NOW.isoformat()}
+    assert event["end"] == {"dateTime": LATER.isoformat()}
+    assert event["calendarId"] == "work@example.com"
+    assert event["calendarSummary"] == "Work"
+    assert event["location"] == "Room 2"
+    assert event["recurrence"] == ["RRULE:FREQ=WEEKLY"]
+    # The bulky, irrelevant fields are gone.
+    for dropped in ("description", "attendees", "conferenceData", "htmlLink", "etag"):
+        assert dropped not in event
+    # The timeZone on a boundary is dropped too — the model is handed the
+    # zone separately and told never to do its own conversion.
+    assert "timeZone" not in event["start"]
+
+
+def test_trim_context_preserves_all_day_dates():
+    context = {"events": [{"id": "e", "start": {"date": "2026-11-26"}, "end": {"date": "2026-11-27"}}]}
+
+    event = _trim_context(context)["events"][0]
+
+    assert event["start"] == {"date": "2026-11-26"}
+    assert event["end"] == {"date": "2026-11-27"}
+
+
+def test_trim_context_omits_now_when_the_input_has_none():
+    assert "now" not in _trim_context({"events": []})
+
+
+async def test_parse_caches_the_system_prompt_and_tool_schema():
+    parser = ClaudeIntentParser()
+    parser._client = MagicMock()
+    parser._client.messages.create = AsyncMock(return_value=SimpleNamespace(content=[SimpleNamespace(
+        type="tool_use", input={"actions": [], "reply": "OK."},
+    )]))
+
+    await parser.parse("Book coffee", {"events": []}, "UTC")
+
+    kwargs = parser._client.messages.create.call_args.kwargs
+    assert isinstance(kwargs["system"], list)
+    assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert kwargs["system"][0]["text"] == _SYSTEM_PROMPT
+    assert kwargs["tools"][0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_current_time_grounding_spells_out_the_weekday_in_the_given_zone():

@@ -75,17 +75,28 @@ async def _apply_validated(
     reason: saying "that's taken" is only half an answer, and the slots ride
     the field the client already renders as a picker.
     """
+    # The Google writes are the slow part and are independent of one another,
+    # so run them all at once — a two-action command ("move my 3pm and block
+    # Friday") shouldn't pay two sequential Calendar round-trips.
+    async def apply_one(v: ValidatedAction) -> dict:
+        try:
+            applied = await asyncio.to_thread(calendar.apply, v.action)
+            return {"status": "applied", "undo": applied["undo"]}
+        except HttpError as exc:
+            return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}
+
+    write_jobs = [
+        apply_one(v) if v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS else None
+        for v in validated
+    ]
+    write_results = await asyncio.gather(*(job for job in write_jobs if job is not None))
+
     results = []
-    for v in validated:
+    write_iter = iter(write_results)
+    for v, job in zip(validated, write_jobs):
         result = v.model_dump(mode="json")
-        if v.status == ValidationStatus.OK and v.action.type in _WRITE_ACTIONS:
-            try:
-                applied = await asyncio.to_thread(calendar.apply, v.action)
-                result["status"] = "applied"
-                result["undo"] = applied["undo"]
-            except HttpError as exc:
-                result["status"] = "failed"
-                result["reason"] = f"Google Calendar error: {exc.reason}"
+        if job is not None:
+            result.update(next(write_iter))
         elif v.status == ValidationStatus.OK and isinstance(v.action, FindFreeTime):
             slots = find_candidate_slots(v.action.window_start, v.action.window_end, v.action.duration_minutes, events)
             if slots:
