@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from googleapiclient.errors import HttpError
 
 from app.auth.dependencies import current_user
-from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
+from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount, google_error_detail
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 
@@ -25,6 +25,6 @@ async def preview(start: datetime, end: datetime, user: dict = Depends(current_u
     try:
         events = await calendar.list_events(start, end)
     except HttpError as exc:
-        raise HTTPException(status_code=502, detail=f"Google Calendar error: {exc.reason}") from exc
+        raise HTTPException(status_code=502, detail=google_error_detail(exc)) from exc
 
     return {"events": events}

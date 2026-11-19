@@ -1,11 +1,13 @@
 import asyncio
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
+from googleapiclient.errors import HttpError
 
-from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
+from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount, google_error_detail
 from app.schemas.actions import Attendee, CreateEvent, DeleteEvent, EventDetails, UpdateEvent
 from app.schemas.undo import UndoDeleteEvent, UndoDeletePlan, UndoRestoreEvent, UndoRestorePlan, UndoUpdateEvent
 
@@ -422,6 +424,19 @@ def _plan_blocks() -> list[dict]:
         {"title": "Gym", "start": NOW.isoformat(), "end": LATER.isoformat()},
         {"title": "Project", "start": LATER.isoformat(), "end": LATER.isoformat()},
     ]
+
+
+def test_google_error_detail_surfaces_the_api_message():
+    exc = HttpError(
+        SimpleNamespace(status=403, reason="Forbidden"),
+        b'{"error": {"message": "Request had insufficient authentication scopes."}}',
+    )
+    assert "insufficient authentication scopes" in google_error_detail(exc)
+
+
+def test_google_error_detail_falls_back_to_the_status_phrase():
+    exc = HttpError(SimpleNamespace(status=500, reason="Internal Server Error"), b"")
+    assert "Internal Server Error" in google_error_detail(exc)
 
 
 def test_apply_plan_creates_every_block_and_returns_one_undo():

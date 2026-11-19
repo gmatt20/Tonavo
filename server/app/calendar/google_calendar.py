@@ -3,6 +3,7 @@ write applied actions, and support one-step undo by remembering the inverse op.
 """
 
 import asyncio
+import json
 import logging
 from datetime import datetime
 
@@ -27,6 +28,24 @@ logger = logging.getLogger("tonavo")
 
 class NoLinkedGoogleAccount(Exception):
     """Raised when a user has no stored Google refresh token yet."""
+
+
+def google_error_detail(exc: HttpError) -> str:
+    """The actionable cause behind an HttpError.
+
+    `exc.reason` is only the status phrase ("Forbidden"); the useful message —
+    "insufficient authentication scopes", "API not enabled", "invalid_grant" —
+    lives in Google's JSON body. Surfacing it turns an opaque 502 into
+    something the user can act on.
+    """
+    try:
+        payload = json.loads(exc.content)
+        message = payload.get("error", {}).get("message")
+        if isinstance(message, str) and message:
+            return f"Google Calendar error: {message}"
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return f"Google Calendar error: {exc.reason}"
 
 
 #: CalendarList access roles that can read full events. `freeBusyReader` and

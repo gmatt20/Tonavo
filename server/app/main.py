@@ -13,7 +13,7 @@ from app.auth.supabase import verify_session
 from app.calendar.brief import morning_fix
 from app.calendar.context import fetch_calendar_context
 from app.calendar.free_time import find_alternative_slots, find_candidate_slots
-from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
+from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount, google_error_detail
 from app.calendar.planner import BlockGoal, plan_week
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
@@ -363,7 +363,7 @@ async def voice_session(ws: WebSocket) -> None:
         return
     except HttpError as exc:
         # e.g. the Calendar API isn't enabled yet, or the grant was revoked.
-        await ws.send_json({"type": "error", "message": f"Google Calendar error: {exc.reason}"})
+        await ws.send_json({"type": "error", "message": google_error_detail(exc)})
         await ws.close()
         return
 
@@ -453,7 +453,7 @@ async def text_command(payload: TextCommandPayload, user: dict = Depends(current
     except NoLinkedGoogleAccount as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except HttpError as exc:
-        raise HTTPException(status_code=502, detail=f"Google Calendar error: {exc.reason}") from exc
+        raise HTTPException(status_code=502, detail=google_error_detail(exc)) from exc
 
     try:
         result = await _resolve_command(

@@ -48,7 +48,13 @@ final class GoogleSignInService {
         let session = try await auth.signInWithOAuth(
             provider: .google,
             redirectTo: URL(string: "tonavo://auth-callback"),
-            scopes: "https://www.googleapis.com/auth/calendar.events",
+            // calendar.events covers reading/writing events; calendarlist.readonly
+            // is what list_events needs to enumerate every calendar through
+            // calendarList.list(). Without the second scope, /calendar/preview
+            // fails with "insufficient authentication scopes" and onboarding
+            // never completes.
+            scopes: "https://www.googleapis.com/auth/calendar.events "
+                + "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
             queryParams: [("access_type", "offline"), ("prompt", "consent")],
             launchFlow: { url in
                 try await browser.authenticate(url: url, callbackScheme: "tonavo")
