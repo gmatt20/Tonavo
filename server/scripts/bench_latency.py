@@ -34,6 +34,20 @@ from app import main as server_main  # noqa: E402  (path must be set up first)
 
 UTC = timezone.utc
 
+#: Rough provider rates in USD. Update when pricing changes — the point is a
+#: real per-command number to price against, not perfect precision.
+LLM_INPUT_PER_MTOK = 3.0
+LLM_OUTPUT_PER_MTOK = 15.0
+LLM_CACHE_READ_PER_MTOK = 0.30
+LLM_CACHE_WRITE_PER_MTOK = 3.75
+STT_PER_MINUTE = 0.0043
+TTS_PER_1K_CHARS = 0.03
+
+#: Fallbacks for the per-command estimate: roughly how long a spoken command
+#: is, and how many characters a short reply runs. Overridable on the CLI.
+DEFAULT_AUDIO_SECONDS = 5.0
+DEFAULT_REPLY_CHARS = 90
+
 
 class _FakeCalendar:
     """Answers instantly — stands in for a real Google Calendar round trip,
@@ -90,6 +104,7 @@ async def _run_once(transcript: str, user_timezone: str) -> dict:
 
     intent_ms: list[float] = []
     stage_marks: list[tuple[str, float]] = []
+    server_main._intent_parser.last_usage = None
     t_start = time.monotonic()
 
     original_parse = server_main._intent_parser.parse
@@ -120,7 +135,18 @@ async def _run_once(transcript: str, user_timezone: str) -> dict:
         "overhead_ms": total_ms - (intent_ms[0] if intent_ms else 0),
         "stages": stage_marks,
         "reply": result["reply"],
+        "usage": server_main._intent_parser.last_usage or {},
     }
+
+
+def _llm_cost(usage: dict) -> float:
+    """The intent call's cost from its real token counts."""
+    return (
+        usage.get("input_tokens", 0) / 1_000_000 * LLM_INPUT_PER_MTOK
+        + usage.get("output_tokens", 0) / 1_000_000 * LLM_OUTPUT_PER_MTOK
+        + usage.get("cache_read_input_tokens", 0) / 1_000_000 * LLM_CACHE_READ_PER_MTOK
+        + usage.get("cache_creation_input_tokens", 0) / 1_000_000 * LLM_CACHE_WRITE_PER_MTOK
+    )
 
 
 def _percentile(values: list[float], p: float) -> float:
@@ -136,6 +162,14 @@ async def main() -> None:
     parser.add_argument("--runs", type=int, default=3, help="Iterations per transcript.")
     parser.add_argument("--timezone", default="America/Los_Angeles")
     parser.add_argument("--json", action="store_true", help="Print raw results as JSON instead of a table.")
+    parser.add_argument(
+        "--audio-seconds", type=float, default=DEFAULT_AUDIO_SECONDS,
+        help="Assumed spoken-command length, for the Deepgram STT cost estimate.",
+    )
+    parser.add_argument(
+        "--reply-chars", type=int, default=DEFAULT_REPLY_CHARS,
+        help="Assumed reply length, for the TTS cost estimate.",
+    )
     args = parser.parse_args()
 
     all_results: list[dict] = []
@@ -169,6 +203,26 @@ async def main() -> None:
         "(no real Google round trip). 'intent ms' = just the Claude call — "
         "the number to watch when the system prompt or model changes."
     )
+
+    usages = [result["usage"] for result in all_results if result.get("usage")]
+    if usages:
+        stt_cost = args.audio_seconds / 60 * STT_PER_MINUTE
+        tts_cost = args.reply_chars / 1000 * TTS_PER_1K_CHARS
+        avg_llm = statistics.mean(_llm_cost(usage) for usage in usages)
+        print("\nCost per command (estimate)")
+        print(
+            "  tokens  in {:.0f} / out {:.0f} / cache-read {:.0f} / cache-write {:.0f}".format(
+                statistics.mean(u.get("input_tokens", 0) for u in usages),
+                statistics.mean(u.get("output_tokens", 0) for u in usages),
+                statistics.mean(u.get("cache_read_input_tokens", 0) for u in usages),
+                statistics.mean(u.get("cache_creation_input_tokens", 0) for u in usages),
+            )
+        )
+        print(f"  LLM ${avg_llm:.5f} + STT ${stt_cost:.5f} + TTS ${tts_cost:.5f}")
+        print(
+            f"  voice, no TTS: ${avg_llm + stt_cost:.5f}    "
+            f"with spoken reply: ${avg_llm + stt_cost + tts_cost:.5f}"
+        )
 
 
 if __name__ == "__main__":
