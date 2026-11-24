@@ -5,6 +5,7 @@ write applied actions, and support one-step undo by remembering the inverse op.
 import asyncio
 import json
 import logging
+import threading
 from datetime import datetime
 
 from google.oauth2.credentials import Credentials
@@ -145,8 +146,21 @@ def _block_body(block: dict) -> dict:
 
 class GoogleCalendarClient:
     def __init__(self, credentials: Credentials, calendar_id: str = "primary") -> None:
-        self._service = build("calendar", "v3", credentials=credentials)
+        self._credentials = credentials
         self._calendar_id = calendar_id
+        # googleapiclient's underlying httplib2 connection is not thread-safe,
+        # and list_events reads several calendars in parallel worker threads.
+        # Sharing one service across them corrupts the TLS session
+        # (SSL: RECORD_LAYER_FAILURE), so each thread gets its own service.
+        self._local = threading.local()
+
+    @property
+    def _service(self):
+        service = getattr(self._local, "service", None)
+        if service is None:
+            service = build("calendar", "v3", credentials=self._credentials)
+            self._local.service = service
+        return service
 
     @classmethod
     async def for_user(cls, user_id: str, calendar_id: str = "primary") -> "GoogleCalendarClient":

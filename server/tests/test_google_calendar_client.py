@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -33,8 +34,34 @@ async def test_for_user_builds_a_client_from_the_stored_token(mock_get_token, mo
     client = await GoogleCalendarClient.for_user("user_1", calendar_id="primary")
 
     assert isinstance(client, GoogleCalendarClient)
+    _ = client._service  # the service is built lazily on first use
     _, kwargs = mock_build.call_args
     assert kwargs["credentials"].refresh_token == "a-refresh-token"
+
+
+@patch("app.calendar.google_calendar.build")
+def test_each_thread_gets_its_own_service(mock_build):
+    # googleapiclient's httplib2 connection isn't thread-safe, and parallel
+    # calendar reads run in worker threads — sharing one service corrupts the
+    # TLS session (RECORD_LAYER_FAILURE), so each thread must build its own.
+    mock_build.side_effect = lambda *args, **kwargs: MagicMock()
+    client = GoogleCalendarClient(credentials=MagicMock(), calendar_id="primary")
+    seen: dict[str, object] = {}
+
+    def capture(name: str) -> None:
+        seen[name] = client._service
+
+    first = threading.Thread(target=capture, args=("a",))
+    second = threading.Thread(target=capture, args=("b",))
+    first.start()
+    second.start()
+    first.join()
+    second.join()
+
+    assert seen["a"] is not seen["b"]
+    assert mock_build.call_count == 2
+    # One thread keeps a single service rather than rebuilding on every access.
+    assert client._service is client._service
 
 
 def _client_with_mock_service() -> tuple[GoogleCalendarClient, MagicMock]:
@@ -42,6 +69,9 @@ def _client_with_mock_service() -> tuple[GoogleCalendarClient, MagicMock]:
         service = MagicMock()
         mock_build.return_value = service
         client = GoogleCalendarClient(credentials=MagicMock(), calendar_id="primary")
+        # Prime the per-thread service while build() is still mocked, so the
+        # rest of each test uses this fake connection.
+        assert client._service is service
     return client, service
 
 
