@@ -19,6 +19,7 @@ struct HomeView: View {
     var onShowJournal: () -> Void
 
     @State private var textCommand = ""
+    @FocusState private var isAskFocused: Bool
     @Environment(\.openURL) private var openURL
 
     /// Below this the two columns stop fitting side by side — the schedule's
@@ -103,7 +104,10 @@ struct HomeView: View {
     private var intentChips: some View {
         HStack(spacing: 8) {
             ForEach(Array(Self.intentPrompts.enumerated()), id: \.offset) { _, chip in
-                Button(chip.0) { textCommand = chip.1 }
+                Button(chip.0) {
+                    textCommand = chip.1
+                    isAskFocused = true
+                }
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 10)
@@ -116,9 +120,9 @@ struct HomeView: View {
     }
 
     private static let intentPrompts: [(String, String)] = [
-        ("Plan my week", "Plan my week: I need gym three times, two afternoons on the project, and Friday evening free."),
+        ("Plan my week", "Plan my week: "),
         ("What's my day", "What's my day?"),
-        ("Find focus time", "Find me two hours of focus time this week."),
+        ("Find focus time", "Find me some focus time"),
         ("What's next", "What's my next meeting?"),
     ]
 
@@ -136,6 +140,7 @@ struct HomeView: View {
             TextField("Ask Tonavo to plan, find or move anything…", text: $textCommand)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, design: .rounded))
+                .focused($isAskFocused)
                 .onSubmit(submitTextCommand)
             Image(systemName: "return")
                 .font(.system(size: 11, weight: .semibold))

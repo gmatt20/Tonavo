@@ -12,9 +12,9 @@ struct CommandPalette: View {
     @FocusState private var isFocused: Bool
 
     private static let suggestions: [(String, String)] = [
-        ("Plan my week", "Plan my week: I need gym three times, two afternoons on the project, and Friday evening free."),
+        ("Plan my week", "Plan my week: "),
         ("What's my day?", "What's my day?"),
-        ("Find focus time", "Find me two hours of focus time this week."),
+        ("Find focus time", "Find me some focus time"),
         ("What's on tomorrow?", "What's on my calendar tomorrow?"),
         ("Move something", "Move my next meeting later."),
     ]
@@ -45,8 +45,10 @@ struct CommandPalette: View {
                     .tracking(0.8)
                 ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { _, item in
                     Button {
-                        onSubmit(item.1)
-                        onDismiss()
+                        // Pre-fill rather than submit: these are starting
+                        // points the user completes, not canned commands.
+                        text = item.1
+                        isFocused = true
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "arrow.up.left")
