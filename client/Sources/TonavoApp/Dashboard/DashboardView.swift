@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The app's home window: a sidebar for Calendar/Activity/Conversations plus
-/// Settings, and the matching content pane. Not a full calendar UI — Google
-/// Calendar already solves that — just enough to see, at a glance, what
-/// Tonavo is looking at while it works, instead of having to trust it blind.
+/// The app's home window: a sidebar for Home/Journal plus Settings, and the
+/// matching content pane. Not a full calendar UI — Google Calendar already
+/// solves that — just enough to see, at a glance, what Tonavo is looking at
+/// while it works, instead of having to trust it blind.
 struct DashboardView: View {
     @ObservedObject var appState: AppState
     var onSignIn: () -> Void
@@ -28,7 +28,8 @@ struct DashboardView: View {
     /// overlay presentation. See `AppDelegate.submitTextCommand(_:)`.
     var onSubmitTextCommand: (String) -> Void
 
-    @State private var section: DashboardSection = .calendar
+    @State private var section: DashboardSection = .home
+    @State private var isShowingPalette = false
     /// Drives the event detail sheet — set by tapping any event chip or
     /// block, on the agenda strip or the grid itself.
     @State private var selectedEvent: CalendarEventDTO?
@@ -50,6 +51,23 @@ struct DashboardView: View {
         // is the higher of the two, the content refuses to shrink and spills
         // out of the window instead (clipped sidebar, columns off the edge).
         .frame(minWidth: 680, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        .background {
+            // A hidden button is the reliable way to register a global
+            // keyboard shortcut in a SwiftUI window without a menu command.
+            Button("") { isShowingPalette = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .opacity(0)
+                .frame(width: 1, height: 1)
+        }
+        .sheet(isPresented: $isShowingPalette) {
+            CommandPalette(
+                onSubmit: { command in
+                    isShowingPalette = false
+                    onSubmitTextCommand(command)
+                },
+                onDismiss: { isShowingPalette = false }
+            )
+        }
         .sheet(item: $selectedEvent) { event in
             EventDetailSheet(event: event, onDismiss: { selectedEvent = nil })
         }
@@ -58,23 +76,19 @@ struct DashboardView: View {
     @ViewBuilder
     private var content: some View {
         switch section {
-        case .calendar:
-            CalendarHomeView(
+        case .home:
+            HomeView(
                 appState: appState, onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
                 onCalendarToday: onCalendarToday, onSubmitTextCommand: onSubmitTextCommand,
-                onSelectEvent: { selectedEvent = $0 }, onShowAllActivity: { section = .activity }
+                onSelectEvent: { selectedEvent = $0 }, onShowJournal: { section = .journal }
             )
-        case .activity:
-            ActivityListView(
+        case .journal:
+            JournalView(
                 history: appState.history, onUndoToggle: onUndoToggle,
                 onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
             )
-        case .conversations:
-            ConversationsListView(
-                history: appState.history, onUndoToggle: onUndoToggle, onDeleteHistoryEntry: onDeleteHistoryEntry
-            )
         case .settings:
-            SettingsView(appState: appState, onDismiss: { section = .calendar }, accountActions: accountActions)
+            SettingsView(appState: appState, onDismiss: { section = .home }, accountActions: accountActions)
         }
     }
 

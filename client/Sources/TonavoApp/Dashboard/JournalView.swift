@@ -1,5 +1,36 @@
 import SwiftUI
 
+/// One conversation thread: every history entry from the same widget session
+/// (`WidgetConversation.id`, persisted as `conversation_id`), oldest first so
+/// it reads top-to-bottom like a real conversation. An entry with no
+/// conversation id is its own single-turn thread rather than being lumped in
+/// with every other un-grouped entry.
+struct ConversationThread: Identifiable {
+    let id: UUID
+    let entries: [HistoryEntry]
+
+    var mostRecent: HistoryEntry { entries[entries.count - 1] }
+    var preview: String { entries.first?.transcript ?? "" }
+}
+
+/// Groups a flat, newest-first history list into threads, newest-active
+/// thread first.
+func groupIntoConversationThreads(_ history: [HistoryEntry]) -> [ConversationThread] {
+    var order: [UUID] = []
+    var buckets: [UUID: [HistoryEntry]] = [:]
+    for entry in history {
+        let key = entry.conversationID ?? entry.id
+        if buckets[key] == nil {
+            buckets[key] = []
+            order.append(key)
+        }
+        buckets[key]?.append(entry)
+    }
+    // history arrives newest-first; within a thread that means each bucket
+    // was appended newest-first too, so reverse to get oldest-first.
+    return order.map { ConversationThread(id: $0, entries: (buckets[$0] ?? []).reversed()) }
+}
+
 /// What kind of change one entry represents, derived from the *inverse* of
 /// its undo payload — an undo's own type tells you exactly what the forward
 /// action was (see server/app/calendar/google_calendar.py's apply()):
@@ -7,9 +38,7 @@ import SwiftUI
 /// `update_event`, undoing a delete is `restore_event`. An error always
 /// wins regardless of undo state; an empty undo with no error means a
 /// read-only answer (query_schedule, find_free_time, anything with nothing
-/// to undo). This is what makes Activity read as a change ledger rather
-/// than a second copy of Conversations' chat log — it leads with *what
-/// happened*, not with the user's own words.
+/// to undo).
 func changeKind(for entry: HistoryEntry) -> (label: String, symbolName: String) {
     if entry.isError { return ("Failed", "exclamationmark.triangle") }
     guard let firstUndo = entry.undo.first, case .string(let undoType)? = firstUndo["type"] else {
@@ -23,43 +52,45 @@ func changeKind(for entry: HistoryEntry) -> (label: String, symbolName: String) 
     }
 }
 
-/// The full ledger of what's actually changed on the calendar — distinct
-/// from "Conversations" (the narrative, chat-bubble replay of what was
-/// said): this page leads with the outcome type and summary, with the
-/// user's own transcript present only as de-emphasized context.
-struct ActivityListView: View {
+/// The "Journal" destination — one place for everything Tonavo has said and
+/// done, replacing the old Activity and Conversations screens (which answered
+/// the same question twice). **All** reads as conversation threads you can
+/// open; **Changes** is the flat, undoable ledger of writes and failures.
+struct JournalView: View {
     let history: [HistoryEntry]
     var onUndoToggle: (UUID) -> Void
     var onDeleteHistoryEntry: (UUID) -> Void
     var onClearHistory: () -> Void
 
+    enum Filter: String, CaseIterable { case all = "All", changes = "Changes" }
+
+    @State private var filter: Filter = .all
+    @State private var selectedThread: ConversationThread?
     @State private var isShowingClearConfirmation = false
+
+    private var threads: [ConversationThread] { groupIntoConversationThreads(history) }
+    private var changedEntries: [HistoryEntry] {
+        history.filter { $0.isError || !$0.undo.isEmpty }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 header
-                if history.isEmpty {
-                    emptyHistory
-                } else {
-                    VStack(alignment: .leading, spacing: 22) {
-                        ForEach(historyGroups, id: \.label) { group in
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(group.label.uppercased())
-                                    .font(Theme.TypeScale.caption.weight(.semibold))
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .tracking(0.5)
+                Picker("", selection: $filter) {
+                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 220)
 
-                                LazyVStack(spacing: 10) {
-                                    ForEach(group.entries) { entry in
-                                        HistoryRow(entry: entry, onUndoToggle: onUndoToggle, onDelete: onDeleteHistoryEntry)
-                                            .transition(.opacity.combined(with: .move(edge: .top)))
-                                    }
-                                }
-                            }
-                        }
+                if history.isEmpty {
+                    emptyState
+                } else {
+                    switch filter {
+                    case .all: threadList
+                    case .changes: changeLedger
                     }
-                    .animation(.smooth(duration: 0.3), value: history.map(\.id))
                 }
             }
             .padding(32)
@@ -67,6 +98,12 @@ struct ActivityListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+        .sheet(item: $selectedThread) { thread in
+            ConversationDetailSheet(
+                thread: thread, onUndoToggle: onUndoToggle, onDeleteHistoryEntry: onDeleteHistoryEntry,
+                onDismiss: { selectedThread = nil }
+            )
+        }
         .confirmationDialog(
             "Delete all conversation history?", isPresented: $isShowingClearConfirmation, titleVisibility: .visible
         ) {
@@ -80,11 +117,11 @@ struct ActivityListView: View {
     private var header: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("ACTIVITY")
+                Text("JOURNAL")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
                     .tracking(0.8)
-                Text("What's actually changed")
+                Text("Everything you've said and done")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.textPrimary)
             }
@@ -98,13 +135,46 @@ struct ActivityListView: View {
         }
     }
 
-    /// Groups history into day sections ("Today", "Yesterday", then a date)
-    /// — a journal of what Tonavo has done, not just a flat log.
-    private var historyGroups: [(label: String, entries: [HistoryEntry])] {
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: history) {
-            calendar.startOfDay(for: $0.timestamp)
+    private var threadList: some View {
+        LazyVStack(spacing: 8) {
+            ForEach(threads) { thread in
+                Button { selectedThread = thread } label: {
+                    ConversationThreadRow(thread: thread)
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    private var changeLedger: some View {
+        Group {
+            if changedEntries.isEmpty {
+                Text("No changes yet — read-only answers live under All.")
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                VStack(alignment: .leading, spacing: 22) {
+                    ForEach(changeGroups, id: \.label) { group in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(group.label.uppercased())
+                                .font(Theme.TypeScale.caption.weight(.semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                                .tracking(0.5)
+                            LazyVStack(spacing: 10) {
+                                ForEach(group.entries) { entry in
+                                    HistoryRow(entry: entry, onUndoToggle: onUndoToggle, onDelete: onDeleteHistoryEntry)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var changeGroups: [(label: String, entries: [HistoryEntry])] {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: changedEntries) { calendar.startOfDay(for: $0.timestamp) }
         return grouped.keys.sorted(by: >).map { day in
             let label: String
             if calendar.isDateInToday(day) {
@@ -118,10 +188,7 @@ struct ActivityListView: View {
         }
     }
 
-    /// A custom, brand-tinted empty state rather than the system default
-    /// `ContentUnavailableView` — its baked-in system-gray icon styling
-    /// would fight the jade/gold identity here.
-    private var emptyHistory: some View {
+    private var emptyState: some View {
         VStack(spacing: 8) {
             Image(systemName: "waveform")
                 .font(.system(size: 22))
@@ -139,15 +206,56 @@ struct ActivityListView: View {
     }
 }
 
+private struct ConversationThreadRow: View {
+    let thread: ConversationThread
+
+    private var kind: (label: String, symbolName: String) { changeKind(for: thread.mostRecent) }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bubble.left.and.bubble.right.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.brand)
+                .frame(width: 32, height: 32)
+                .background(Theme.selected, in: RoundedRectangle(cornerRadius: 9))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(thread.preview)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(thread.entries.count == 1 ? "1 message" : "\(thread.entries.count) messages")
+                    Text("·").foregroundStyle(Theme.textSecondary.opacity(0.5))
+                    Text(kind.label)
+                }
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+            }
+
+            Spacer(minLength: 0)
+
+            Text(thread.mostRecent.timestamp, style: .relative)
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(Theme.textSecondary)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(12)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border, lineWidth: 1))
+    }
+}
+
 private struct HistoryRow: View {
     let entry: HistoryEntry
     var onUndoToggle: (UUID) -> Void
     var onDelete: (UUID) -> Void
 
     private var kind: (label: String, symbolName: String) { changeKind(for: entry) }
-    /// "Created", or "Created +2 more" for a bulk command that touched
-    /// several events (e.g. "cancel all my standups today" — one action,
-    /// and one undo payload, per matching event).
+    /// "Created", or "Created +2 more" for a bulk command that touched several
+    /// events (one action, and one undo payload, per matching event).
     private var kindLabel: String {
         entry.undo.count > 1 ? "\(kind.label) +\(entry.undo.count - 1) more" : kind.label
     }
@@ -170,8 +278,6 @@ private struct HistoryRow: View {
                 Text(entry.summary)
                     .font(Theme.TypeScale.body)
                     .foregroundStyle(entry.isError ? Color.red.opacity(0.9) : Theme.textPrimary)
-                // De-emphasized context, not the headline — Conversations is
-                // where the user's own words lead.
                 Text("“\(entry.transcript)”")
                     .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(Theme.textSecondary)
@@ -212,22 +318,4 @@ private struct HistoryRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
-}
-
-#Preview("With history") {
-    ActivityListView(
-        history: [
-            HistoryEntry(
-                transcript: "Move my 3pm to Thursday", summary: "Done", isError: false,
-                undo: [["type": .string("update_event"), "event_id": .string("evt_1")]]
-            ),
-            HistoryEntry(transcript: "Cancel my meeting", summary: "Needs confirmation", isError: false),
-            HistoryEntry(transcript: "What do I have today?", summary: "Couldn't reach the server", isError: true),
-        ],
-        onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {}
-    )
-}
-
-#Preview("Empty") {
-    ActivityListView(history: [], onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {})
 }

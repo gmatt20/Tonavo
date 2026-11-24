@@ -2,22 +2,20 @@ import SwiftUI
 
 /// Which inline destination the main content area shows.
 enum DashboardSection: CaseIterable {
-    case calendar, activity, conversations, settings
+    case home, journal, settings
 
     var label: String {
         switch self {
-        case .calendar: "Calendar"
-        case .activity: "Activity"
-        case .conversations: "Conversations"
+        case .home: "Home"
+        case .journal: "Journal"
         case .settings: "Settings"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .calendar: "calendar"
-        case .activity: "clock"
-        case .conversations: "bubble.left.and.bubble.right"
+        case .home: "house"
+        case .journal: "book.closed"
         case .settings: "gearshape"
         }
     }
@@ -69,6 +67,12 @@ struct Sidebar: View {
                     Image(systemName: "keyboard")
                         .font(.system(size: 10))
                     Text(voiceShortcut.startInstruction)
+                        .font(.system(size: 11, design: .rounded))
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "command")
+                        .font(.system(size: 10))
+                    Text("K to ask")
                         .font(.system(size: 11, design: .rounded))
                 }
             }
@@ -129,7 +133,7 @@ private struct SidebarRow: View {
 }
 
 #Preview {
-    Sidebar(selection: .constant(.calendar), voiceShortcut: .rightOption)
+    Sidebar(selection: .constant(.home), voiceShortcut: .rightOption)
         .frame(height: 600)
         .background(Theme.background)
 }

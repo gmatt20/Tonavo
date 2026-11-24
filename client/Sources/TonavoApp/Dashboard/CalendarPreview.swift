@@ -264,12 +264,28 @@ struct CalendarDayTimeline: View {
     /// Opens the detail sheet — attendees, location, Join, Open in Google
     /// Calendar — without rebuilding a full editor on the grid itself.
     var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
+    /// When non-nil and today is on screen, a "now" line marks the current time.
+    var now: Date? = nil
     private let hourHeight: CGFloat = 46
 
     private var allDayEvents: [CalendarEventDTO] { events.filter(\.start.isAllDay) }
     private var timedEvents: [CalendarEventDTO] { events.filter { !$0.start.isAllDay } }
     private var hourRange: ClosedRange<Int> {
         timelineHourRange(for: events, slots: highlightedSlots, ghosts: proposedBlocks)
+    }
+
+    private func nowIsVisible(_ now: Date) -> Bool {
+        hourRange.contains(Calendar.current.component(.hour, from: now))
+    }
+
+    private func nowLine(_ now: Date) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(Theme.brand).frame(width: 6, height: 6)
+            Rectangle().fill(Theme.brand).frame(height: 1)
+        }
+        .padding(.leading, TimelineGridlines.labelWidth + 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .offset(y: timelineOffset(for: now, hourRange: hourRange, hourHeight: hourHeight))
     }
 
     var body: some View {
@@ -317,6 +333,9 @@ struct CalendarDayTimeline: View {
                         )
                         .offset(y: timelineOffset(for: block.start, hourRange: hourRange, hourHeight: hourHeight))
                 }
+                if let now, nowIsVisible(now) {
+                    nowLine(now)
+                }
             }
         }
         .padding(Theme.Spacing.cardPadding)
@@ -340,6 +359,9 @@ struct CalendarWeekTimeline: View {
     /// Opens the detail sheet — attendees, location, Join, Open in Google
     /// Calendar — without rebuilding a full editor on the grid itself.
     var onSelectEvent: (CalendarEventDTO) -> Void = { _ in }
+    /// When non-nil and today's column is on screen, a "now" line marks the
+    /// current time across the week.
+    var now: Date? = nil
     private let hourHeight: CGFloat = 40
 
     private var allEvents: [CalendarEventDTO] { days.flatMap(\.events) }
@@ -355,6 +377,19 @@ struct CalendarWeekTimeline: View {
     private func proposedBlocks(on day: CalendarPreviewDay) -> [ProposedBlockDTO] {
         let calendar = Calendar.current
         return proposedBlocks.filter { calendar.isDate($0.start, inSameDayAs: day.date) }
+    }
+
+    private func nowIsVisible(_ now: Date) -> Bool {
+        days.contains { Calendar.current.isDateInToday($0.date) }
+            && hourRange.contains(Calendar.current.component(.hour, from: now))
+    }
+
+    private func nowLine(_ now: Date) -> some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
+            Rectangle().fill(Theme.brand).frame(height: 1)
+        }
+        .offset(y: timelineOffset(for: now, hourRange: hourRange, hourHeight: hourHeight))
     }
 
     var body: some View {
@@ -421,6 +456,9 @@ struct CalendarWeekTimeline: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .top)
                     }
+                }
+                if let now, nowIsVisible(now) {
+                    nowLine(now)
                 }
             }
 
