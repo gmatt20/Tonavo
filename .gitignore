@@ -77,3 +77,7 @@ client/.swiftpm/
 
 # macOS
 .DS_Store
+
+# Local tool config — never commit
+.claude/
+.mcp.json
