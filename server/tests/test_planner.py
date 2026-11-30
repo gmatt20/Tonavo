@@ -60,8 +60,10 @@ def test_blocks_never_overlap_an_existing_event():
         events=events, now=NOW,
     )
 
-    # Now is 9:00, the standup eats 9:30-10:00, so the first clean hour is 10-11.
-    assert (blocks[0].start, blocks[0].end) == (_at(MON, 10), _at(MON, 11))
+    # Now is 9:00 and the standup eats 9:30-10:00. The gym aims for mid-morning
+    # but keeps a buffer from the standup, so the first clean quarter hour is
+    # 10:15 — not 10:00, flush against the meeting.
+    assert (blocks[0].start, blocks[0].end) == (_at(MON, 10, 15), _at(MON, 11, 15))
 
 
 def test_an_event_already_running_pushes_the_slot_after_it():
@@ -73,7 +75,8 @@ def test_an_event_already_running_pushes_the_slot_after_it():
         events=events, now=NOW,
     )
 
-    assert (blocks[0].start, blocks[0].end) == (_at(MON, 9, 30), _at(MON, 10, 30))
+    # The meeting ends at 9:30; a buffer and the quarter-hour grid make it 9:45.
+    assert (blocks[0].start, blocks[0].end) == (_at(MON, 9, 45), _at(MON, 10, 45))
 
 
 def test_blocks_stay_inside_the_requested_time_of_day():
@@ -95,7 +98,10 @@ def test_keep_free_windows_are_respected():
     friday_evening = (_at(FRI, 17), _at(FRI, 21))
 
     without = plan_week(WEEK_START, WEEK_END, [goal], events=[], now=NOW)
-    assert without and without[0].start == _at(FRI, 17)
+    # Evening goals aim for after dinner, so a two-hour block sits at the end of
+    # the evening range rather than at its very start.
+    assert without and _at(FRI, 17) <= without[0].start <= _at(FRI, 19)
+    assert without[0].end <= _at(FRI, 21)
 
     with_keep = plan_week(WEEK_START, WEEK_END, [goal], events=[], now=NOW, keep_free=[friday_evening])
     assert with_keep == []
@@ -178,3 +184,72 @@ def test_plans_the_example_week():
     ]
     for block in blocks:
         assert all(not (block.start < end and start < block.end) for start, end in busy)
+
+
+# --- A day that looks arranged, not queued -----------------------------------
+
+DAY = (_day(TUE), _day(WED))
+
+
+def _plan_one_day(goals, events=None):
+    return plan_week(DAY[0], DAY[1], goals, events=events or [], now=NOW)
+
+
+def test_open_ended_activities_spread_across_the_day():
+    blocks = _plan_one_day([
+        BlockGoal("Gym", duration_minutes=60),
+        BlockGoal("Read", duration_minutes=30),
+        BlockGoal("Guitar", duration_minutes=30),
+    ])
+
+    by_title = {block.title: block for block in blocks}
+    assert set(by_title) == {"Gym", "Read", "Guitar"}
+    assert by_title["Gym"].start < _at(TUE, 12)
+    assert _at(TUE, 12) <= by_title["Read"].start < _at(TUE, 17)
+    assert by_title["Guitar"].start >= _at(TUE, 17)
+
+
+def test_blocks_keep_a_buffer_from_meetings_and_from_each_other():
+    events = [_event("sync", "Sync", _at(TUE, 9, 30), _at(TUE, 10))]
+    blocks = _plan_one_day(
+        [BlockGoal("Gym", duration_minutes=60), BlockGoal("Read", duration_minutes=30)], events
+    )
+
+    spans = sorted([(b.start, b.end) for b in blocks] + [(_at(TUE, 9, 30), _at(TUE, 10))])
+    for (_, earlier_end), (later_start, _) in zip(spans, spans[1:]):
+        assert later_start - earlier_end >= timedelta(minutes=10)
+
+
+def test_a_block_steers_clear_of_lunch_when_there_is_room():
+    events = [_event("morning", "Workshop", _at(TUE, 8), _at(TUE, 11, 45))]
+    blocks = _plan_one_day([BlockGoal("Gym", duration_minutes=60)], events)
+
+    assert len(blocks) == 1
+    assert not (blocks[0].start < _at(TUE, 13) and _at(TUE, 12) < blocks[0].end)
+
+
+def test_a_tight_day_falls_back_to_flush_placement_rather_than_dropping_the_block():
+    # The only hour left before noon is exactly 9-10, between two meetings, so
+    # there is no room for a buffer on either side.
+    events = [
+        _event("early", "Early", _at(TUE, 8), _at(TUE, 9)),
+        _event("block", "Block", _at(TUE, 10), _at(TUE, 12)),
+    ]
+    blocks = _plan_one_day([BlockGoal("Gym", duration_minutes=60, time_of_day="morning")], events)
+
+    assert [(b.start, b.end) for b in blocks] == [(_at(TUE, 9), _at(TUE, 10))]
+
+
+def test_a_repeating_goal_keeps_the_same_time_each_day():
+    blocks = plan_week(
+        WEEK_START, WEEK_END, [BlockGoal("Gym", count=3, duration_minutes=60)], events=[], now=NOW
+    )
+
+    assert len(blocks) == 3
+    assert len({(block.start.hour, block.start.minute) for block in blocks}) == 1
+
+
+def test_blocks_start_on_the_quarter_hour():
+    blocks = _plan_one_day([BlockGoal("Gym", duration_minutes=45), BlockGoal("Read", duration_minutes=20)])
+
+    assert all(block.start.minute % 15 == 0 for block in blocks)

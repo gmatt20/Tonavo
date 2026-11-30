@@ -11,8 +11,16 @@ Same trust rules as `free_time.py`: slots are computed from the real calendar,
 never guessed, so a proposal is always something the calendar can actually
 hold. Existing events are read through the same `event_interval` used by
 conflict detection, so all-day entries are ignored exactly as they are there.
+
+Placement aims for a day that looks like a person arranged it, not a packed
+queue: each goal aims for a sensible time (its time of day, or spread across
+the day when it has none), keeps a short buffer from meetings and other
+blocks, steers clear of lunch and dinner, and uses the same time on each day
+it repeats. Only when a day is too tight for that does it fall back to
+squeezing a block in flush against its neighbours.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -32,6 +40,23 @@ _TIME_OF_DAY_HOURS = {
 }
 
 _WEEKDAY = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+
+#: Breathing room kept between a block and whatever is next to it.
+BUFFER_MINUTES = 10
+#: Blocks start on quarter hours, the way people schedule.
+_GRID_MINUTES = 15
+
+#: Minutes from midnight. Meals are avoided, not forbidden: a day with no other
+#: room still gets its block, over lunch if it has to be.
+_MEALS = ((12 * 60, 13 * 60), (18 * 60 + 30, 19 * 60 + 30))
+_MEAL_PENALTY = 240
+
+#: Where a goal aims, by time of day. A goal with no time of day is spread
+#: across the day instead (see `_anchors`).
+_ANCHOR_MINUTES = {"morning": 9 * 60, "afternoon": 14 * 60, "evening": 19 * 60 + 30}
+_SPREAD_FIRST = 9 * 60
+_SPREAD_LAST = 19 * 60 + 30
+_SPREAD_ALONE = 10 * 60
 
 
 @dataclass(frozen=True)
@@ -61,6 +86,7 @@ def plan_week(
     events: list[dict],
     now: datetime,
     keep_free: list[tuple[datetime, datetime]] | None = None,
+    buffer_minutes: int = BUFFER_MINUTES,
 ) -> list[PlannedBlock]:
     """Place every goal's occurrences into real free time across the window.
 
@@ -75,8 +101,9 @@ def plan_week(
     busy = _busy_intervals(events, keep_free or ())
     placed: list[tuple[datetime, datetime]] = []
     proposed: list[PlannedBlock] = []
+    buffer = timedelta(minutes=buffer_minutes)
 
-    for goal in goals:
+    for goal, anchor_minutes in zip(goals, _anchors(goals)):
         duration = timedelta(minutes=goal.duration_minutes)
         remaining = goal.count
         for day in _candidate_days(window_start, window_end, now, goal.preferred_days):
@@ -85,7 +112,7 @@ def plan_week(
             range_start, range_end = _time_range(
                 day, goal.time_of_day, window_start, window_end, now
             )
-            slot = _earliest_slot(range_start, range_end, sorted(busy + placed), duration)
+            slot = _best_slot(day, range_start, range_end, sorted(busy + placed), duration, anchor_minutes, buffer)
             if slot is None:
                 continue
             placed.append(slot)
@@ -141,27 +168,80 @@ def _busy_intervals(
     return sorted(intervals)
 
 
-def _earliest_slot(
+def _anchors(goals: list[BlockGoal]) -> list[int]:
+    """Minutes from midnight each goal aims for. Goals with a time of day aim
+    for a sensible point inside it; goals without one are spread evenly across
+    the day, so three open-ended activities land morning, afternoon and
+    evening instead of stacking up at the first free hour."""
+    open_ended = [i for i, goal in enumerate(goals) if goal.time_of_day not in _ANCHOR_MINUTES]
+    anchors: list[int] = []
+    for i, goal in enumerate(goals):
+        if goal.time_of_day in _ANCHOR_MINUTES:
+            anchors.append(_ANCHOR_MINUTES[goal.time_of_day])
+        elif len(open_ended) == 1:
+            anchors.append(_SPREAD_ALONE)
+        else:
+            position = open_ended.index(i)
+            anchors.append(_SPREAD_FIRST + round(position * (_SPREAD_LAST - _SPREAD_FIRST) / (len(open_ended) - 1)))
+    return anchors
+
+
+def _best_slot(
+    day: datetime,
     range_start: datetime,
     range_end: datetime,
     busy: list[tuple[datetime, datetime]],
     duration: timedelta,
+    anchor_minutes: int,
+    buffer: timedelta,
 ) -> tuple[datetime, datetime] | None:
-    """The first stretch of at least `duration` inside the range with nothing
-    already on it. `busy` must be sorted."""
-    if range_end - range_start < duration:
-        return None
-    cursor = range_start
-    for start, end in busy:
-        if end <= cursor:
-            continue
-        if start >= range_end:
-            break
-        if start - cursor >= duration:
-            return (cursor, cursor + duration)
-        cursor = max(cursor, end)
-        if cursor >= range_end:
-            return None
-    if range_end - cursor >= duration:
-        return (cursor, cursor + duration)
+    """The slot in the range closest to where the goal aims, off meals and
+    clear of its neighbours by a buffer. If the day is too tight for a buffer,
+    the same search without one."""
+    for padding in (buffer, timedelta(0)):
+        slot = _scored_slot(day, range_start, range_end, busy, duration, anchor_minutes, padding)
+        if slot is not None:
+            return slot
     return None
+
+
+def _scored_slot(
+    day: datetime,
+    range_start: datetime,
+    range_end: datetime,
+    busy: list[tuple[datetime, datetime]],
+    duration: timedelta,
+    anchor_minutes: int,
+    padding: timedelta,
+) -> tuple[datetime, datetime] | None:
+    anchor = day + timedelta(minutes=anchor_minutes)
+    step = timedelta(minutes=_GRID_MINUTES)
+    start = _ceil_to_grid(range_start, day)
+    best: tuple[float, datetime, datetime] | None = None
+    while start + duration <= range_end:
+        end = start + duration
+        if _is_clear(start - padding, end + padding, busy):
+            score = abs((start - anchor).total_seconds()) / 60
+            if _overlaps_meal(day, start, end):
+                score += _MEAL_PENALTY
+            if best is None or score < best[0]:
+                best = (score, start, end)
+        start += step
+    return (best[1], best[2]) if best else None
+
+
+def _ceil_to_grid(moment: datetime, day: datetime) -> datetime:
+    """The first quarter hour (counted from this day's midnight) at or after `moment`."""
+    minutes = (moment - day).total_seconds() / 60
+    return day + timedelta(minutes=_GRID_MINUTES * math.ceil(minutes / _GRID_MINUTES))
+
+
+def _is_clear(start: datetime, end: datetime, busy: list[tuple[datetime, datetime]]) -> bool:
+    return all(not (busy_start < end and start < busy_end) for busy_start, busy_end in busy)
+
+
+def _overlaps_meal(day: datetime, start: datetime, end: datetime) -> bool:
+    return any(
+        start < day + timedelta(minutes=meal_end) and day + timedelta(minutes=meal_start) < end
+        for meal_start, meal_end in _MEALS
+    )
