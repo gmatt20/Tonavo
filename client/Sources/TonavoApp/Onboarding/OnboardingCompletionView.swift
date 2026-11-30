@@ -20,9 +20,7 @@ struct OnboardingCompletionView: View {
                     .font(Theme.TypeScale.body)
                     .foregroundStyle(.secondary)
                 Button("Start my day", action: onFinish)
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.brand)
-                    .controlSize(.large)
+                    .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
             }
             .multilineTextAlignment(.center)

@@ -22,16 +22,18 @@ struct OnboardingAccountView: View {
             case .connecting:
                 ProgressView("Connecting with Google…")
             case .connected:
-                Label("Your calendar is connected.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Theme.textPrimary)
+                OnboardingStatusRow(kind: .success, text: "Your calendar is connected.")
             case .signedOut:
                 Text("Choose the Google account you use for your calendar.")
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.body)
+                    .foregroundStyle(Theme.textSecondary)
             case .failed:
+                OnboardingStatusRow(kind: .attention, text: "Calendar access isn’t working yet.")
                 Text(failureMessage)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.body)
+                    .foregroundStyle(Theme.textSecondary)
                 Button("Check again", action: refresh)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
             }
 
             Text("Tonavo requests access to view and edit calendar events. Audio is sent for transcription only when you activate the voice widget.")
@@ -40,15 +42,11 @@ struct OnboardingAccountView: View {
 
             if connection.state == .connected {
                 Button("Continue", action: onContinue)
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.brand)
-                    .controlSize(.large)
+                    .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
             } else {
                 Button("Connect with Google", action: signIn)
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.brand)
-                    .controlSize(.large)
+                    .buttonStyle(.primary)
                     .disabled(connection.state.isBusy)
                     .keyboardShortcut(.defaultAction)
             }

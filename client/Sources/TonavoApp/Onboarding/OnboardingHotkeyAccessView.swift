@@ -13,45 +13,60 @@ struct OnboardingHotkeyAccessView: View {
         ) {
             Text("Tonavo listens for modifier-key changes to recognize your shortcut. It doesn’t read ordinary keystrokes or record what you type.")
                 .font(Theme.TypeScale.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
 
             if permissions.hotkeyGranted {
-                Label("Shortcut access is on.", systemImage: "checkmark.circle.fill")
+                OnboardingStatusRow(kind: .success, text: "Shortcut access is on.")
                 Button("Continue", action: continueSetup)
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.brand)
-                    .controlSize(.large)
+                    .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
             } else {
+                OnboardingStatusRow(kind: .attention, text: "Shortcut access is off.")
                 Text("Turn on Tonavo in System Settings → Privacy & Security → Input Monitoring. We’ll check again when you return. If macOS asks you to quit and reopen Tonavo, your setup progress will be saved.")
                     .font(Theme.TypeScale.body)
-                Button("Allow shortcut access", action: permissions.requestHotkey)
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.brand)
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-                Button("Open Input Monitoring Settings", action: permissions.openHotkeySettings)
-                    .buttonStyle(.glass)
-                Text("If Tonavo isn’t listed, click + in Input Monitoring and add the app shown in Finder.")
-                    .font(Theme.TypeScale.body)
-                    .foregroundStyle(.secondary)
-                Button("Show Tonavo in Finder", action: permissions.revealApplication)
-                    .buttonStyle(.glass)
-                if let onChooseCombination {
-                    Button("Use a key combination instead", action: onChooseCombination)
-                        .buttonStyle(.plain)
-                    Text("A registered key combination works without Input Monitoring.")
-                        .font(Theme.TypeScale.body)
-                        .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 12) {
+                    Button("Allow shortcut access", action: permissions.requestHotkey)
+                        .buttonStyle(.primary)
+                        .keyboardShortcut(.defaultAction)
+                    Button("Open Input Monitoring Settings", action: permissions.openHotkeySettings)
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
                 }
+                troubleshooting
             }
             if let error = permissions.settingsError {
-                Text(error).font(Theme.TypeScale.body).foregroundStyle(.secondary)
+                Text(error).font(Theme.TypeScale.body).foregroundStyle(Theme.textSecondary)
             }
             Button("Check access again", action: permissions.refresh)
                 .buttonStyle(.plain)
+                .font(Theme.TypeScale.body)
+                .foregroundStyle(Theme.textSecondary)
         }
         .onAppear(perform: permissions.refresh)
+    }
+
+    /// Kept out of the way until needed: most people never see these.
+    private var troubleshooting: some View {
+        DisclosureGroup("Having trouble?") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("If Tonavo isn’t listed, click + in Input Monitoring and add the app shown in Finder.")
+                    .font(Theme.TypeScale.body)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("Show Tonavo in Finder", action: permissions.revealApplication)
+                    .buttonStyle(.bordered)
+                if let onChooseCombination {
+                    Text("A registered key combination works without Input Monitoring.")
+                        .font(Theme.TypeScale.body)
+                        .foregroundStyle(Theme.textSecondary)
+                    Button("Use a key combination instead", action: onChooseCombination)
+                        .buttonStyle(.bordered)
+                }
+            }
+            .padding(.top, 8)
+        }
+        .font(Theme.TypeScale.body)
+        .foregroundStyle(Theme.textSecondary)
     }
 
     private func continueSetup() {

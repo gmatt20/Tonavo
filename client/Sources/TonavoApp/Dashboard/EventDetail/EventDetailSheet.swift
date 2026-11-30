@@ -25,9 +25,7 @@ struct EventDetailSheet: View {
                     Label("Join", systemImage: "video.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.gold)
-                .controlSize(.large)
+                .buttonStyle(.primary)
             }
 
             VStack(alignment: .leading, spacing: 10) {

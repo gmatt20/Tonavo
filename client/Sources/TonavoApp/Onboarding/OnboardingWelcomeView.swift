@@ -23,7 +23,7 @@ struct OnboardingWelcomeView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("Create, move, and make room in Google Calendar\nthrough a simple conversation.")
                         .font(Theme.TypeScale.subtitle)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .multilineTextAlignment(.center)
@@ -33,13 +33,11 @@ struct OnboardingWelcomeView: View {
 
                 VStack(spacing: 16) {
                     Button("Get started", action: onContinue)
-                        .buttonStyle(.glassProminent)
-                        .tint(Theme.brand)
-                        .controlSize(.large)
+                        .buttonStyle(.primary)
                         .keyboardShortcut(.defaultAction)
-                    Text("Your time is precious. Your voice gives it direction.")
+                    Text("Tonavo listens only when you ask, and only ever touches your calendar.")
                         .font(Theme.TypeScale.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                 }
             }

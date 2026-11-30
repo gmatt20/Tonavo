@@ -45,12 +45,10 @@ struct OnboardingFirstConversationView: View {
                     .foregroundStyle(.secondary)
             }
             if conversation.canComplete {
-                Label("Your first conversation is complete.", systemImage: "checkmark.circle.fill")
+                OnboardingStatusRow(kind: .success, text: "Your first conversation is complete.")
             }
             Button("Continue", action: finishConversation)
-                .buttonStyle(.glassProminent)
-                .tint(Theme.brand)
-                .controlSize(.large)
+                .buttonStyle(.primary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!conversation.canComplete)
             if !conversation.canComplete {

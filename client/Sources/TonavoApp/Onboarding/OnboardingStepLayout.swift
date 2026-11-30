@@ -2,6 +2,9 @@ import SwiftUI
 
 /// Shared composition for setup: one heading, one task, one primary action.
 struct OnboardingStepLayout<Content: View>: View {
+    /// Setup is seven numbered steps; the welcome and completion screens frame them.
+    static var totalSteps: Int { 7 }
+
     let number: Int
     let title: String
     let detail: String
@@ -14,25 +17,29 @@ struct OnboardingStepLayout<Content: View>: View {
                 HStack {
                     Button("Back", systemImage: "chevron.left", action: onBack)
                         .buttonStyle(.plain)
+                        .foregroundStyle(Theme.textSecondary)
                     Spacer()
-                    Text("Step \(number) of 7")
-                        .foregroundStyle(.secondary)
+                    OnboardingProgressDots(current: number, total: Self.totalSteps)
                 }
                 .font(Theme.TypeScale.body)
 
                 TonavoMark(tint: Theme.gold)
-                    .frame(width: 64, height: 64)
+                    .frame(width: 44, height: 44)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(title)
                         .font(Theme.TypeScale.display)
                         .accessibilityAddTraits(.isHeader)
                     Text(detail)
                         .font(Theme.TypeScale.subtitle)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                content
+
+                VStack(alignment: .leading, spacing: 16) {
+                    content
+                }
             }
             .frame(maxWidth: 520, alignment: .leading)
             .padding(Theme.Spacing.margin)
