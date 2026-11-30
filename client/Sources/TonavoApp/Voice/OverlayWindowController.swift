@@ -113,7 +113,7 @@ final class OverlayWindowController {
         keys.releaseAll()
     }
 
-    /// Esc closes the pop-up whenever it is showing. Tab means "let me type"
+    /// Esc closes the pop-up whenever it is showing. Return means "let me type"
     /// and is only claimed while Tonavo is listening — the one moment the
     /// pop-up is on screen and a keyboard way into the text field is needed.
     private func refreshKeys(for state: OverlayState) {
@@ -121,11 +121,11 @@ final class OverlayWindowController {
         let listening = state == .connecting || state == .listening
         keys.update(
             escape: { [weak self] in self?.onDismissRequested?() },
-            tab: listening ? { [weak self] in self?.typeFromKeyboard() } : nil
+            type: listening ? { [weak self] in self?.typeFromKeyboard() } : nil
         )
     }
 
-    /// Tab while listening: stop the mic, then put the keyboard in the field.
+    /// Return while listening: stop the mic, then put the keyboard in the field.
     private func typeFromKeyboard() {
         onBeginTypingRequested?()
         model.inputFocusToken = UUID()
