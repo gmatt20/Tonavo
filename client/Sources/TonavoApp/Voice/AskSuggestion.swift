@@ -8,9 +8,9 @@ struct AskSuggestion: Identifiable {
     var id: String { title }
 
     static let all: [AskSuggestion] = [
+        AskSuggestion(title: "Plan my day", command: "Plan my day: "),
         AskSuggestion(title: "Plan my week", command: "Plan my week: "),
         AskSuggestion(title: "What's my day?", command: "What's my day?"),
-        AskSuggestion(title: "Find focus time", command: "Find me some focus time"),
         AskSuggestion(title: "What's next?", command: "What's my next meeting?"),
     ]
 }

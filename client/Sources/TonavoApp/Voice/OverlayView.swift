@@ -34,6 +34,8 @@ struct OverlayView: View {
     /// ordinary follow-up command, so it resolves through the same pipeline
     /// as saying "the afternoon one" out loud.
     var onSelectSlot: (CandidateSlotDTO) -> Void = { _ in }
+    /// Drops one block from a proposed plan before it is booked.
+    var onRemoveBlock: (ProposedBlockDTO) -> Void = { _ in }
     /// Sends a typed request through the same pipeline as a spoken one.
     var onSubmitText: (String) -> Void = { _ in }
     /// Fired when the user clicks into the text field while Tonavo is still
@@ -56,7 +58,7 @@ struct OverlayView: View {
                 transcriptCard
             }
             if !model.proposedBlocks.isEmpty {
-                planHint
+                PlanBlockList(blocks: model.proposedBlocks, timeZone: slotTimeZone, onRemove: onRemoveBlock)
             }
             if !model.candidateSlots.isEmpty {
                 slotPicker
@@ -309,7 +311,7 @@ struct OverlayView: View {
             if !model.proposedBlocks.isEmpty {
                 Button("Dismiss", action: onDismiss)
                     .buttonStyle(OverlayActionStyle(prominent: false))
-                Button("Accept plan", action: onAcceptPlan)
+                Button(PlanSummary.acceptTitle(count: model.proposedBlocks.count), action: onAcceptPlan)
                     .buttonStyle(OverlayActionStyle(prominent: true))
             } else if !model.pendingConfirmations.isEmpty {
                 Button("Cancel", action: onDismiss)
@@ -321,15 +323,6 @@ struct OverlayView: View {
                     .buttonStyle(OverlayActionStyle(prominent: false))
             }
         }
-    }
-
-    /// The plan's blocks are drawn on the Dashboard behind the overlay; here
-    /// it just says they're ready and that voice can still adjust them.
-    private var planHint: some View {
-        Text("\(model.proposedBlocks.count) blocks ready for your week — adjust by voice, or accept.")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.textPrimary.opacity(0.6))
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - State copy

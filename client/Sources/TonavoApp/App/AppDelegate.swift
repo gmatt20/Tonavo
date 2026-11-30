@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.toggleUndo(for: entryID)
         }
         overlay.onSlotSelected = { [weak self] slot in self?.bookCandidateSlot(slot) }
+        overlay.onRemoveBlockRequested = { [weak self] block in self?.removePlannedBlock(block) }
         overlay.onSubmitTextRequested = { [weak self] text in self?.submitTextCommand(text) }
         // @Published delivers the new value before storing it, so read the value, not `state`.
         voiceActivityObserver = overlay.model.$state.sink { [weak appState] state in
@@ -856,6 +857,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// overlay — see server/app/routes/actions.py's POST /actions/apply-plan.
     /// Everything the planner proposed becomes real at once, with a single
     /// undo that removes it all.
+    /// Drops one block from the proposed plan, on the grid and in the list, so
+    /// accepting books only what is left.
+    private func removePlannedBlock(_ block: ProposedBlockDTO) {
+        appState.proposedBlocks.removeAll { $0.id == block.id }
+        overlay.model.proposedBlocks = appState.proposedBlocks
+    }
+
     private func acceptPlan() {
         guard !isChangingAccount else { return }
         let blocks = appState.proposedBlocks
@@ -866,7 +874,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.proposedBlocks = []
         appState.proposedBlocks = []
         overlay.model.state = .working
-        overlay.model.workingStatus = "Booking your week…"
+        let scope = PlanSummary.scope(of: blocks)
+        overlay.model.workingStatus = PlanSummary.workingStatus(for: scope)
 
         Task { [weak self] in
             guard let self else { return }
@@ -882,10 +891,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return
                 }
                 let undo = result.undo.map { [$0] } ?? []
-                let summary = "Booked your week — \(blocks.count) blocks."
+                let summary = PlanSummary.bookedSummary(count: blocks.count, scope: scope)
                 self.conversation.append(ConversationTurn(
                     kind: "confirmation",
-                    transcript: "Accepted the proposed week plan.",
+                    transcript: PlanSummary.acceptedTranscript(for: scope),
                     reply: summary,
                     outcomes: []
                 ), conversationID: conversationID)
@@ -895,7 +904,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.overlay.model.pendingUndoDirection = .undo
                 }
                 await self.persistHistoryEntry(
-                    transcript: "Planned the week", summary: summary, isError: false, undo: undo,
+                    transcript: PlanSummary.historyTitle(for: scope), summary: summary, isError: false, undo: undo,
                     conversationID: conversationID
                 )
                 if self.conversation.id == conversationID { self.speakIfEnabled(summary) }

@@ -20,6 +20,8 @@ final class OverlayWindowController {
     /// Fired when the user taps Undo on a just-applied action — reversing
     /// it is the caller's job.
     var onUndoRequested: (() -> Void)?
+    /// Fired when the user removes one block from a proposed plan.
+    var onRemoveBlockRequested: ((ProposedBlockDTO) -> Void)?
     /// Fired when the user picks one of the offered openings — booking it
     /// is the caller's job.
     var onSlotSelected: ((CandidateSlotDTO) -> Void)?
@@ -53,6 +55,7 @@ final class OverlayWindowController {
                     onAcceptPlan: { [weak self] in self?.onAcceptPlanRequested?() },
                     onUndo: { [weak self] in self?.onUndoRequested?() },
                     onSelectSlot: { [weak self] slot in self?.onSlotSelected?(slot) },
+                    onRemoveBlock: { [weak self] block in self?.onRemoveBlockRequested?(block) },
                     onSubmitText: { [weak self] text in self?.onSubmitTextRequested?(text) },
                     onBeginTyping: { [weak self] in self?.onBeginTypingRequested?() },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }
