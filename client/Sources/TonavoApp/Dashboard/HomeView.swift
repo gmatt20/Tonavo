@@ -70,6 +70,13 @@ struct HomeView: View {
         .padding(.bottom, 16)
         .padding(.top, 8)
         .frame(maxWidth: .infinity)
+        // Fades the grid out behind the bar instead of letting hour lines run through it.
+        .background {
+            LinearGradient(
+                colors: [Theme.background.opacity(0), Theme.background], startPoint: .top, endPoint: .init(x: 0.5, y: 0.4)
+            )
+            .allowsHitTesting(false)
+        }
     }
 
     private var planPill: some View {

@@ -8,7 +8,7 @@ struct TimeGridHeader: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: gutterWidth)
+            Color.clear.frame(width: gutterWidth, height: 1)
             ForEach(days, id: \.self) { day in
                 let isToday = Calendar.current.isDateInToday(day)
                 Button {

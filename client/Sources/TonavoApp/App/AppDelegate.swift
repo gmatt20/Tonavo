@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onClearHistory: { [weak self] in self?.clearHistory() },
             onCalendarModeChange: { [weak self] mode in
                 guard let self else { return }
-                self.setCalendarView(mode: mode, anchor: self.appState.focusWindowStart)
+                self.setCalendarView(mode: mode, anchor: self.anchorForModeSwitch())
             },
             onCalendarNavigate: { [weak self] direction in self?.navigateCalendar(by: direction) },
             onCalendarToday: { [weak self] in
@@ -720,6 +720,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setCalendarView(mode: CalendarViewMode, anchor: Date) {
         let (start, end) = mode.window(containing: anchor)
         refreshCalendarPreview(start: start, end: end, mode: mode)
+    }
+
+    /// Where a new Day/Week/Month shape should land: today when the current
+    /// window contains it, so Month → Day opens on today rather than the 1st;
+    /// otherwise a date inside what is already on screen.
+    private func anchorForModeSwitch(now: Date = Date()) -> Date {
+        (appState.focusWindowStart..<appState.focusWindowEnd).contains(now) ? now : appState.focusAnchor
     }
 
     /// Prev/Next — moves by one unit of the current mode from the current

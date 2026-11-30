@@ -68,8 +68,8 @@ struct TimeGridView: View {
         return ZStack(alignment: .topLeading) {
             ForEach(0..<days.count, id: \.self) { index in
                 Rectangle()
-                    .fill(Theme.border.opacity(0.5))
-                    .frame(width: 0.5, height: gridHeight)
+                    .fill(Theme.border.opacity(0.4))
+                    .frame(width: 1, height: gridHeight)
                     .offset(x: Self.gutterWidth + CGFloat(index) * columnWidth)
                 TimeGridDayColumn(
                     day: days[index], events: timedEvents, openSlots: openSlots, proposedBlocks: proposedBlocks,
