@@ -12,8 +12,15 @@ final class RegisteredHotkey {
     private var isPressed = false
     private static let signature: OSType = 0x544E4156 // TNAV
 
-    init(_ combination: ShortcutCombination, onPress: @escaping () -> Void) throws {
+    /// A user-chosen shortcut: must include a modifier and avoid reserved keys.
+    convenience init(_ combination: ShortcutCombination, onPress: @escaping () -> Void) throws {
         guard combination.isSupported else { throw ShortcutError.unsupported }
+        try self.init(keyCode: combination.keyCode, carbonModifiers: combination.carbonModifiers, onPress: onPress)
+    }
+
+    /// Any key, with or without modifiers. Only for keys Tonavo claims
+    /// briefly and itself (see `PopupKeys`), never for a saved preference.
+    init(keyCode: UInt16, carbonModifiers: UInt32, onPress: @escaping () -> Void) throws {
         Self.nextID &+= 1
         id = Self.nextID
         self.onPress = onPress
@@ -48,7 +55,7 @@ final class RegisteredHotkey {
         )
         guard installed == noErr else { throw ShortcutError.unavailable }
         let status = RegisterEventHotKey(
-            UInt32(combination.keyCode), combination.carbonModifiers,
+            UInt32(keyCode), carbonModifiers,
             EventHotKeyID(signature: Self.signature, id: id), GetApplicationEventTarget(),
             OptionBits(kEventHotKeyExclusive), &hotkey
         )

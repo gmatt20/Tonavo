@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Small borderless, floating, click-through-ish overlay shown near the top of
@@ -39,6 +40,8 @@ final class OverlayWindowController {
     private let maxHeight: CGFloat = 420 + 2 * OverlayView.shadowInset
     private var window: NSWindow?
     private var resignObserver: (any NSObjectProtocol)?
+    private var stateObserver: AnyCancellable?
+    private let keys = PopupKeys()
 
     func show() {
         if window == nil {
@@ -70,6 +73,11 @@ final class OverlayWindowController {
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
             window = panel
+            // @Published delivers the new value before it is stored, so the
+            // keys are refreshed from the value, not from `model.state`.
+            stateObserver = model.$state.sink { [weak self] state in
+                MainActor.assumeIsolated { self?.refreshKeys(for: state) }
+            }
             resignObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
             ) { [weak self] _ in
@@ -82,6 +90,7 @@ final class OverlayWindowController {
         }
         positionNearTopCenter()
         window?.orderFrontRegardless()
+        refreshKeys(for: model.state)
     }
 
     /// Opens the pop-up ready for a typed request, with the keyboard in its field.
@@ -101,6 +110,26 @@ final class OverlayWindowController {
 
     func hide() {
         window?.orderOut(nil)
+        keys.releaseAll()
+    }
+
+    /// Esc closes the pop-up whenever it is showing. Tab means "let me type"
+    /// and is only claimed while Tonavo is listening — the one moment the
+    /// pop-up is on screen and a keyboard way into the text field is needed.
+    private func refreshKeys(for state: OverlayState) {
+        guard window?.isVisible == true else { return keys.releaseAll() }
+        let listening = state == .connecting || state == .listening
+        keys.update(
+            escape: { [weak self] in self?.onDismissRequested?() },
+            tab: listening ? { [weak self] in self?.typeFromKeyboard() } : nil
+        )
+    }
+
+    /// Tab while listening: stop the mic, then put the keyboard in the field.
+    private func typeFromKeyboard() {
+        onBeginTypingRequested?()
+        model.inputFocusToken = UUID()
+        window?.makeKey()
     }
 
     /// Grows (or shrinks) the real NSWindow to match the SwiftUI content's
