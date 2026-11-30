@@ -42,6 +42,7 @@ struct OverlayView: View {
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
     @FocusState private var isInputFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The glass sits inside a transparent margin the shadow is drawn into —
     /// a system window shadow can't follow a rounded shape reliably.
@@ -73,7 +74,7 @@ struct OverlayView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
         .padding(Self.shadowInset)
-        .animation(.smooth(duration: 0.3), value: model.state)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.state)
         .onAppear { focusInputIfShown() }
         .onChange(of: model.state) { focusInputIfShown() }
         .onChange(of: model.inputFocusToken) { focusInputIfShown() }

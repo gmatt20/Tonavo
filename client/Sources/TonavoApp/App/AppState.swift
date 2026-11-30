@@ -64,6 +64,8 @@ final class AppState: ObservableObject {
     @Published var previewEvents: [CalendarEventDTO] = []
     /// True while a month the calendar is showing hasn't arrived yet.
     @Published var isLoadingCalendar = false
+    /// True while fetching the calendar is failing; what shows is the last saved copy.
+    @Published var calendarSyncFailed = false
     /// Calendars the user switched off in the sidebar. Their events stay
     /// fetched but are filtered from what the grids and strips show.
     @Published private(set) var hiddenCalendarIDs: Set<String>
@@ -135,6 +137,7 @@ final class AppState: ObservableObject {
         previewEvents = []
         todayEvents = []
         isLoadingCalendar = false
+        calendarSyncFailed = false
         highlightedSlots = []
         proposedBlocks = []
         calendarViewMode = .day

@@ -56,14 +56,17 @@ struct CalendarToolbar: View {
             .menuStyle(.button)
             .buttonStyle(.bordered)
             .fixedSize()
+            .help("Day (D), Week (W), Month (M)")
             Button("Today", action: onToday)
                 .buttonStyle(.bordered)
+                .help("Go to today (T)")
             HStack(spacing: 2) {
                 Button("Previous \(mode.label.lowercased())", systemImage: "chevron.left") { onNavigate(-1) }
                 Button("Next \(mode.label.lowercased())", systemImage: "chevron.right") { onNavigate(1) }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
+            .help("Previous and next (← →)")
             Button("Open in Google Calendar", systemImage: "arrow.up.forward.square") {
                 openURL(mode.googleCalendarURL(anchor: anchor))
             }

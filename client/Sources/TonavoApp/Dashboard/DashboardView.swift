@@ -47,10 +47,18 @@ struct DashboardView: View {
                         hiddenCalendarIDs: appState.hiddenCalendarIDs, onToggleCalendar: appState.toggleCalendar
                     )
                     VStack(spacing: 0) {
-                        if section == .home { calendarToolbar }
+                        if section == .home {
+                            calendarToolbar
+                                .background {
+                                    CalendarKeyboardShortcuts(
+                                        onToday: onCalendarToday, onMode: onCalendarModeChange, onNavigate: onCalendarNavigate
+                                    )
+                                }
+                        }
                         if let summary = appState.googlePermissions?.summary {
                             PermissionBanner(summary: summary, onReconnect: onSignIn)
                         }
+                        if appState.calendarSyncFailed { CalendarOfflineNotice() }
                         content
                     }
                 }

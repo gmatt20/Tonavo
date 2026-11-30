@@ -76,7 +76,10 @@ final class OverlayWindowController {
             // @Published delivers the new value before it is stored, so the
             // keys are refreshed from the value, not from `model.state`.
             stateObserver = model.$state.sink { [weak self] state in
-                MainActor.assumeIsolated { self?.refreshKeys(for: state) }
+                MainActor.assumeIsolated {
+                    self?.refreshKeys(for: state)
+                    self?.announce(state)
+                }
             }
             resignObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
@@ -111,6 +114,29 @@ final class OverlayWindowController {
     func hide() {
         window?.orderOut(nil)
         keys.releaseAll()
+    }
+
+    /// Tells VoiceOver what the pop-up is doing. It is a floating panel the
+    /// user never navigates into during a voice session, so without this a
+    /// screen-reader user would hear nothing: not that Tonavo is listening,
+    /// not the reply.
+    private func announce(_ state: OverlayState) {
+        let text: String?
+        switch state {
+        case .listening: text = "Listening"
+        case .result(let summary, _): text = summary
+        case .error(let message): text = message
+        case .compose:
+            text = overlayComposeCopy(hasContext: model.hasConversationContext, shortcutTitle: model.shortcut.title).title
+        default: text = nil
+        }
+        guard let text, window?.isVisible == true || state == .compose else { return }
+        NSAccessibility.post(
+            element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [
+                .announcement: text,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
     }
 
     /// Esc closes the pop-up whenever it is showing. Return means "let me type"

@@ -9,10 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = OverlayWindowController()
     private let googleSignIn = GoogleSignInService()
     private let speechOutput = SpeechOutputService()
-    private let eventStore = CalendarEventStore()
-    /// Months being fetched right now, so a month is never requested twice at once.
-    private var monthsInFlight: Set<MonthKey> = []
     private let appState = AppState()
+    private let calendarStore = CalendarEventStore()
+    private var calendarData: CalendarDataController!
     private var mainWindow: MainWindowController!
     private let onboarding = OnboardingProgress()
     private let permissions = PermissionsModel(services: .live)
@@ -44,6 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyReleaseTime: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        calendarData = CalendarDataController(
+            appState: appState, store: calendarStore, currentGeneration: { [unowned self] in self.accountGeneration },
+            retryDelay: .seconds(15),
+            fetchMonth: { [weak self] start, end in
+                guard let self, let token = await self.googleSignIn.currentAccessTokenIfSignedIn() else { throw CancellationError() }
+                return try await CalendarAPI.preview(start: start, end: end, accessToken: token)
+            }
+        )
         // Restore the saved session before choosing the first window, so
         // existing users don't briefly see first-run setup on every launch.
         NSApp.setActivationPolicy(.regular)
@@ -151,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Back from fixing permissions in the browser or Google Account page.
         if appState.googlePermissions?.needsAttention == true { Task { await refreshPermissions() } }
         // Back from Google Calendar or elsewhere: events may have changed there.
-        if appState.isSignedIn { fetchWhatIsNeeded() }
+        if appState.isSignedIn { calendarData.refreshIfNeeded() }
     }
 
     /// The browser returns here (`tonavo://auth-callback`) after Google sign-in.
@@ -243,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dismissOverlay()
         accountGeneration = UUID()
         appState.clearAccountData()
-        eventStore.clear()
+        calendarData.clear()
         // OAuth succeeded even if storing Calendar credentials needs a
         // retry. Keep auth state accurate without claiming calendar access.
         await refreshSignInStatus()
@@ -309,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func finishAccountRemoval() {
         appState.clearAccountData()
-        eventStore.clear()
+        calendarData.clear()
         signInMenuItem?.title = "Sign in with Google…"
         signInMenuItem?.isEnabled = true
         calendarConnection.reset()
@@ -607,12 +614,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Only a command that applied something can have changed the calendar;
         // a pure read must not throw away what is already stored.
         let changedCalendar = message.actions.contains { $0.status == "applied" }
-        if changedCalendar { eventStore.invalidateAll() }
+        if changedCalendar { calendarData.invalidate() }
         if let focusWindow = message.focusWindow {
             let window = (focusWindow.start, focusWindow.end)
-            showCalendar(start: window.0, end: window.1, mode: .inferred(from: window))
+            calendarData.show(start: window.0, end: window.1, mode: .inferred(from: window))
         } else if changedCalendar {
-            showCalendar(start: appState.focusWindowStart, end: appState.focusWindowEnd, mode: appState.calendarViewMode)
+            calendarData.show(start: appState.focusWindowStart, end: appState.focusWindowEnd, mode: appState.calendarViewMode)
         }
     }
 
@@ -703,87 +710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// gives it something more specific to focus on.
     private func refreshTodaysPreview() {
         let (start, end) = CalendarViewMode.day.window(containing: Date())
-        showCalendar(start: start, end: end, mode: .day)
-    }
-
-    // MARK: - Calendar data
-
-    /// How many months either side of the one on screen are kept ready, so
-    /// moving to any nearby day, week or month is answered from memory.
-    private static let prefetchRadius = 2
-    /// How long a month the user is looking at is trusted before it is read
-    /// again, and how long one that is only being kept ready is.
-    private static let visibleFreshness: TimeInterval = 60
-    private static let nearbyFreshness: TimeInterval = 600
-
-    /// Shows [start, end) in `mode`. The grid is answered from the store at
-    /// once — whatever is already known, however old — and anything missing
-    /// or stale is fetched behind it, so navigating never waits on the network.
-    /// This is the single place that keeps `appState.focusWindowStart`/`End`
-    /// and `calendarViewMode` (the shared source of truth with the agent) in
-    /// step with the events shown.
-    private func showCalendar(start: Date, end: Date, mode: CalendarViewMode) {
-        appState.focusWindowStart = start
-        appState.focusWindowEnd = end
-        appState.calendarViewMode = mode
-        syncCalendarFromStore()
-        fetchWhatIsNeeded()
-    }
-
-    /// Events changed on Google's side (a command, an undo, a confirmed
-    /// action): keep what is on screen, but read every month again.
-    private func calendarDidChange() {
-        eventStore.invalidateAll()
-        showCalendar(start: appState.focusWindowStart, end: appState.focusWindowEnd, mode: appState.calendarViewMode)
-    }
-
-    /// Paints the grid and today's strip from the store.
-    private func syncCalendarFromStore() {
-        appState.previewEvents = eventStore.events(from: appState.focusWindowStart, to: appState.focusWindowEnd)
-        let today = CalendarViewMode.day.window(containing: Date())
-        appState.todayEvents = eventStore.events(from: today.start, to: today.end)
-        // "Loading" only while something the user is looking at is genuinely
-        // absent and on its way — never as a standing spinner after a failure.
-        appState.isLoadingCalendar = eventStore
-            .months(from: appState.focusWindowStart, to: appState.focusWindowEnd)
-            .contains { !eventStore.has($0) && monthsInFlight.contains($0) }
-    }
-
-    /// Fetches every month that is missing or stale: the ones on screen and
-    /// today's first, then those around them, nearest first.
-    private func fetchWhatIsNeeded() {
-        guard appState.isSignedIn else { return }
-        let visible = eventStore.months(from: appState.focusWindowStart, to: appState.focusWindowEnd)
-        let todayKey = eventStore.key(for: Date())
-        let nearby = eventStore.months(around: eventStore.key(for: appState.focusAnchor), radius: Self.prefetchRadius)
-        var seen = Set<MonthKey>()
-        for key in (visible + [todayKey] + nearby) where seen.insert(key).inserted {
-            let isVisible = visible.contains(key) || key == todayKey
-            let freshness = isVisible ? Self.visibleFreshness : Self.nearbyFreshness
-            if !monthsInFlight.contains(key), !eventStore.isFresh(key, within: freshness) { fetchMonth(key) }
-        }
-        syncCalendarFromStore()
-    }
-
-    private func fetchMonth(_ key: MonthKey) {
-        monthsInFlight.insert(key)
-        let generation = accountGeneration
-        let span = eventStore.interval(of: key)
-        Task { [weak self] in
-            guard let self else { return }
-            // Only a real success may be stored — a failed fetch must never
-            // be mistaken for "this month has no events."
-            let events: [CalendarEventDTO]?
-            if let token = await self.googleSignIn.currentAccessTokenIfSignedIn() {
-                events = try? await CalendarAPI.preview(start: span.start, end: span.end, accessToken: token)
-            } else {
-                events = nil
-            }
-            self.monthsInFlight.remove(key)
-            guard self.accountGeneration == generation else { return }
-            if let events { self.eventStore.store(events, for: key) }
-            self.syncCalendarFromStore()
-        }
+        calendarData.show(start: start, end: end, mode: .day)
     }
 
     /// A deliberate Day/Week/Month/Year choice from the Settings-style
@@ -792,7 +719,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// month containing that week's start), not always "today."
     private func setCalendarView(mode: CalendarViewMode, anchor: Date) {
         let (start, end) = mode.window(containing: anchor)
-        showCalendar(start: start, end: end, mode: mode)
+        calendarData.show(start: start, end: end, mode: mode)
     }
 
     /// Where a new Day/Week/Month shape should land: today when the current
@@ -869,7 +796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A confirmed action can change what's on the currently
             // displayed window and/or today, independent of this command's
             // original focus_window (there wasn't a new one here at all).
-            self.calendarDidChange()
+            self.calendarData.calendarDidChange()
         }
     }
 
@@ -920,7 +847,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     conversationID: conversationID
                 )
                 if self.conversation.id == conversationID { self.speakIfEnabled(summary) }
-                self.calendarDidChange()
+                self.calendarData.calendarDidChange()
             } catch {
                 guard self.accountGeneration == generation else { return }
                 self.overlay.model.state = .error("Couldn't reach the Tonavo server.")
@@ -1014,7 +941,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.speakIfEnabled(summary)
             }
 
-            self.calendarDidChange()
+            self.calendarData.calendarDidChange()
         }
     }
 

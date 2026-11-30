@@ -19,6 +19,7 @@ import SwiftUI
 /// image can't do that.
 struct VoiceIndicator: View {
     @ObservedObject var model: OverlayModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(paused: !isAnimated)) { timeline in
@@ -54,9 +55,13 @@ struct VoiceIndicator: View {
     }
 
     private var isAudioActive: Bool { isListening || model.isSpeaking }
-    private var isRotating: Bool { isAudioActive }
+    /// The spinning and pulsing are decoration; with Reduce Motion on, the
+    /// glyph stays still and the tint and headline carry the state. The
+    /// waveform is not decoration — it is the live audio level — so it stays.
+    private var isRotating: Bool { isAudioActive && !reduceMotion }
 
     private var isPulsing: Bool {
+        guard !reduceMotion else { return false }
         switch state {
         case .connecting, .working: return true
         default: return false
