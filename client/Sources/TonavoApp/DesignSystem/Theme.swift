@@ -38,11 +38,16 @@ enum Theme {
     static let softJade = Color("SoftJade", bundle: .module)
 
     /// The type scale. Every case wraps a system text style, so it tracks
-    /// the user's Dynamic Type setting. The default SF design is deliberate:
-    /// quiet, neutral type lets the content and the one accent do the talking.
+    /// the user's Dynamic Type setting. The interface is quiet, neutral SF so
+    /// content and the one accent do the talking; only titles and the pop-up's
+    /// own voice are serif.
     enum TypeScale {
-        /// The one confident statement per screen — a view's own title.
-        static let display = Font.title.weight(.semibold)
+        /// The one confident statement per screen — a view's own title. Set in
+        /// the system serif: against the sans-serif interface it gives Tonavo a
+        /// calm, editorial voice of its own, with no custom font to ship.
+        static let display = Font.system(.title, design: .serif, weight: .semibold)
+        /// What the pop-up says to you — a prompt, or Tonavo's reply headline.
+        static let popupTitle = Font.system(.callout, design: .serif, weight: .semibold)
         /// The quiet line right under a display statement.
         static let subtitle = Font.title3
         /// Section headers.

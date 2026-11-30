@@ -98,7 +98,7 @@ struct OverlayView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(Theme.TypeScale.popupTitle)
                     .foregroundStyle(Theme.textPrimary)
                     // Generous, because this is where a full reply lands and
                     // the window grows to fit it — clipping it here is what

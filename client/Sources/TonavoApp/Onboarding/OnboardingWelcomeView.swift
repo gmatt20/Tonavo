@@ -18,7 +18,7 @@ struct OnboardingWelcomeView: View {
 
                 VStack(spacing: 16) {
                     Text("The soul of your day,\nspoken out loud.")
-                        .font(.system(.largeTitle, weight: .medium))
+                        .font(.system(.largeTitle, design: .serif, weight: .medium))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text("Create, move, and make room in Google Calendar\nthrough a simple conversation.")

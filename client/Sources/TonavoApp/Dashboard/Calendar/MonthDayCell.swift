@@ -82,7 +82,7 @@ private struct MonthEventRow: View {
                     .background(event.accentColor.opacity(0.3), in: .rect(cornerRadius: 4))
             } else {
                 HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(event.accentColor).frame(width: 3, height: 13)
+                    Circle().fill(event.accentColor).frame(width: 7, height: 7)
                     if let start = event.start.resolvedDate {
                         Text(CalendarTimeFormat.compact(start))
                             .foregroundStyle(Theme.textSecondary)
