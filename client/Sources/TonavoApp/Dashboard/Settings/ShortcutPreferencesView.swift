@@ -8,37 +8,54 @@ struct ShortcutPreferencesView: View {
     @State private var pendingModifier: VoiceShortcut?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Voice shortcut")
-                .font(Theme.TypeScale.title)
-            Button(appState.isRecordingShortcut ? "Press your shortcut… (Esc to cancel)" : appState.voiceShortcut.title, action: startRecording)
-                .buttonStyle(.glass)
-                .controlSize(.large)
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsRow(
+                title: "Voice shortcut", detail: appState.voiceShortcut.startInstruction + ". Press it again to stop and send."
+            ) {
+                Button(
+                    appState.isRecordingShortcut ? "Press your shortcut… (Esc to cancel)" : appState.voiceShortcut.title,
+                    action: startRecording
+                )
+                .buttonStyle(.bordered)
                 .accessibilityLabel("Record voice shortcut")
                 .accessibilityValue(appState.isRecordingShortcut ? "Recording" : appState.voiceShortcut.title)
-            Text(appState.voiceShortcut.startInstruction + ". Press it again to stop and send.")
-                .font(Theme.TypeScale.body)
-                .foregroundStyle(.secondary)
-            if appState.isRecordingShortcut {
-                Text("Hold ⌘, ⌃ or ⌥ and press another key, or tap Right Option or Right Control.")
-                    .font(Theme.TypeScale.caption)
-                    .foregroundStyle(.secondary)
             }
-            if let error = appState.shortcutError {
-                Text(error).font(Theme.TypeScale.body).foregroundStyle(.red)
-            }
-            if appState.isRecordingShortcut {
-                Button("Cancel recording", action: stopRecording)
-                    .buttonStyle(.plain)
-            } else if appState.voiceShortcut != .rightOption {
-                Button("Use double-press Right Option", action: restoreDefault)
-                    .buttonStyle(.plain)
-            }
+            if hasFootnotes { footnotes }
         }
         .onChange(of: appState.isRecordingShortcut) { _, recording in
             if !recording { stopRecording() }
         }
         .onDisappear(perform: stopRecording)
+    }
+
+    private var hasFootnotes: Bool {
+        appState.isRecordingShortcut || appState.shortcutError != nil || appState.voiceShortcut != .rightOption
+    }
+
+    private var footnotes: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if appState.isRecordingShortcut {
+                Text("Hold ⌘, ⌃ or ⌥ and press another key, or tap Right Option or Right Control.")
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if let error = appState.shortcutError {
+                Text(error).font(Theme.TypeScale.caption).foregroundStyle(.red)
+            }
+            if appState.isRecordingShortcut {
+                Button("Cancel recording", action: stopRecording)
+                    .buttonStyle(.plain)
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            } else if appState.voiceShortcut != .rightOption {
+                Button("Use double-press Right Option", action: restoreDefault)
+                    .buttonStyle(.plain)
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 10)
     }
 
     private func startRecording() {

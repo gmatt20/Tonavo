@@ -10,24 +10,26 @@ struct AccountSettingsSection: View {
     @State private var status = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Account", systemImage: "person.crop.circle")
-                .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.textSecondary)
-
-            Text(isSignedIn ? "Connected with Google" : "Signed out")
-                .font(Theme.TypeScale.title)
-                .foregroundStyle(Theme.textPrimary)
-
-            HStack {
-                Button("View Welcome", action: showWelcome)
-                    .buttonStyle(.bordered)
-                Spacer()
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsGroup(title: "Account") {
+                SettingsRow(title: "Google account", detail: isSignedIn ? "Connected" : "Signed out") {
+                    if isSignedIn {
+                        Button("Sign Out", action: signOut)
+                            .buttonStyle(.bordered)
+                    }
+                }
+                SettingsRow(title: "Welcome tour", detail: "Replay the introduction.") {
+                    Button("View", action: showWelcome)
+                        .buttonStyle(.bordered)
+                }
                 if isSignedIn {
-                    Button("Sign Out", action: signOut)
-                        .buttonStyle(.bordered)
-                    Button("Delete Account…", role: .destructive, action: confirmDeletion)
-                        .buttonStyle(.bordered)
+                    SettingsRow(
+                        title: "Delete account",
+                        detail: "Permanently deletes your Tonavo account and history. Your Google calendar is untouched."
+                    ) {
+                        Button("Delete…", role: .destructive, action: confirmDeletion)
+                            .buttonStyle(.bordered)
+                    }
                 }
             }
             .disabled(isRunning)
@@ -35,11 +37,13 @@ struct AccountSettingsSection: View {
             if isRunning {
                 ProgressView(status)
                     .controlSize(.small)
+                    .padding(.horizontal, 4)
             }
             if let errorMessage {
                 Text(errorMessage)
-                    .font(Theme.TypeScale.body)
+                    .font(Theme.TypeScale.caption)
                     .foregroundStyle(.red)
+                    .padding(.horizontal, 4)
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
@@ -95,6 +99,6 @@ struct AccountSettingsSection: View {
 #Preview {
     AccountSettingsSection(isSignedIn: true, actions: .preview, onDismiss: {}, isRunning: .constant(false))
         .padding(32)
-        .frame(width: 480)
+        .frame(width: 560)
         .background(Theme.background)
 }
