@@ -29,6 +29,7 @@ struct MonthGridView: View {
                     .frame(height: rowHeight)
                 }
             }
+            .overlay { MonthGridLines(columns: 7, rows: weeks.count, headerHeight: Self.headerHeight) }
         }
     }
 

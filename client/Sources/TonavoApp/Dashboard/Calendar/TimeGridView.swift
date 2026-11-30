@@ -31,8 +31,10 @@ struct TimeGridView: View {
             Divider().overlay(Theme.border.opacity(0.6))
             ScrollViewReader { proxy in
                 ScrollView {
-                    hourRows
-                        .overlay { GeometryReader { geometry in content(width: geometry.size.width) } }
+                    TimelineView(.everyMinute) { context in
+                        hourRows(hidingLabelFor: labelCoveredByNowPill(at: context.date))
+                    }
+                    .overlay { GeometryReader { geometry in content(width: geometry.size.width) } }
                 }
                 .scrollIndicators(.hidden)
                 .onAppear { scroll(proxy) }
@@ -43,7 +45,16 @@ struct TimeGridView: View {
 
     // MARK: - Grid
 
-    private var hourRows: some View {
+    /// The hour whose label sits under the now pill, if any — hidden so the
+    /// two don't overprint each other.
+    private func labelCoveredByNowPill(at date: Date) -> Int? {
+        guard days.contains(where: Calendar.current.isDateInToday) else { return nil }
+        let minutes = Calendar.current.component(.hour, from: date) * 60 + Calendar.current.component(.minute, from: date)
+        let nearestHour = (minutes + 30) / 60
+        return abs(minutes - nearestHour * 60) <= 22 ? nearestHour : nil
+    }
+
+    private func hourRows(hidingLabelFor hiddenHour: Int?) -> some View {
         VStack(spacing: 0) {
             ForEach(0..<24, id: \.self) { hour in
                 ZStack(alignment: .topLeading) {
@@ -51,7 +62,7 @@ struct TimeGridView: View {
                         .fill(Theme.border.opacity(hour == 0 ? 0 : 0.5))
                         .frame(height: 0.5)
                         .padding(.leading, Self.gutterWidth)
-                    Text(Self.hourLabels[hour])
+                    Text(hour == hiddenHour ? "" : Self.hourLabels[hour])
                         .font(Theme.TypeScale.caption)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: Self.gutterWidth - 8, alignment: .trailing)
@@ -66,6 +77,10 @@ struct TimeGridView: View {
     private func content(width: CGFloat) -> some View {
         let columnWidth = (width - Self.gutterWidth) / CGFloat(max(days.count, 1))
         return ZStack(alignment: .topLeading) {
+            Rectangle()
+                .fill(Theme.border.opacity(0.5))
+                .frame(width: max(width - Self.gutterWidth, 0), height: 0.5)
+                .offset(x: Self.gutterWidth, y: gridHeight - 0.5)
             ForEach(0..<days.count, id: \.self) { index in
                 Rectangle()
                     .fill(Theme.border.opacity(0.4))

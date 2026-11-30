@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.setCalendarView(mode: self.appState.calendarViewMode, anchor: date)
             },
             onCalendarOpenDay: { [weak self] date in self?.setCalendarView(mode: .day, anchor: date) },
-            onSubmitTextCommand: { [weak self] text in self?.submitTextCommand(text) }
+            onAskRequested: { [weak self] in self?.showCompose() }
         )
         setUpStatusItem()
         do { try hotkey.configure(shortcut: appState.voiceShortcut) }
@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.toggleUndo(for: entryID)
         }
         overlay.onSlotSelected = { [weak self] slot in self?.bookCandidateSlot(slot) }
+        overlay.onSubmitTextRequested = { [weak self] text in self?.submitTextCommand(text) }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
@@ -481,6 +482,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day().hour().minute()
         style.timeZone = TimeZone(identifier: appState.effectiveTimeZoneIdentifier) ?? .autoupdatingCurrent
         submitTextCommand("Book it on \(slot.start.formatted(style)).")
+    }
+
+    /// Opens the pop-up for a typed request — unless Tonavo is already
+    /// listening or working, which a stray shortcut shouldn't interrupt.
+    private func showCompose() {
+        guard appState.isSignedIn else { return showPrimaryWindow() }
+        switch overlay.model.state {
+        case .connecting, .listening, .working: return
+        default: overlay.showCompose()
+        }
     }
 
     private func submitTextCommand(_ text: String) {

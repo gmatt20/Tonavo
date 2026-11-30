@@ -34,7 +34,11 @@ struct OverlayView: View {
     /// ordinary follow-up command, so it resolves through the same pipeline
     /// as saying "the afternoon one" out loud.
     var onSelectSlot: (CandidateSlotDTO) -> Void = { _ in }
+    /// Sends a typed request through the same pipeline as a spoken one.
+    var onSubmitText: (String) -> Void = { _ in }
     var onHeightChange: (CGFloat) -> Void = { _ in }
+
+    @FocusState private var isInputFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -51,11 +55,18 @@ struct OverlayView: View {
             if !model.proposedBlocks.isEmpty || !model.pendingConfirmations.isEmpty || !model.pendingUndo.isEmpty {
                 footerActions
             }
+            if showsInput {
+                if model.state == .compose && model.draft.isEmpty { suggestionGrid }
+                inputRow
+            }
         }
         .padding(16)
         .frame(width: 440, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.smooth(duration: 0.3), value: model.state)
+        .onAppear { focusInputIfShown() }
+        .onChange(of: model.state) { focusInputIfShown() }
+        .onChange(of: model.inputFocusToken) { focusInputIfShown() }
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: OverlayHeightKey.self, value: geo.size.height)
@@ -104,6 +115,70 @@ struct OverlayView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Dismiss")
+    }
+
+    // MARK: - Type a request
+
+    /// A request can be typed while nothing else is in flight: when the
+    /// pop-up first opens, and after a reply or an error, as a follow-up.
+    private var showsInput: Bool {
+        switch model.state {
+        case .compose, .result, .error: true
+        default: false
+        }
+    }
+
+    private var inputRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sparkle")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.gold)
+            TextField(
+                model.state == .compose ? "Ask Tonavo to plan, find or move anything…" : "Ask a follow-up…",
+                text: $model.draft
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .focused($isInputFocused)
+            .onSubmit(submitDraft)
+            .onExitCommand(perform: onDismiss)
+            Image(systemName: "return")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary.opacity(0.45))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var suggestionGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            ForEach(AskSuggestion.all) { suggestion in
+                Button(suggestion.title) {
+                    model.draft = suggestion.command
+                    isInputFocused = true
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textPrimary.opacity(0.75))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private func submitDraft() {
+        let text = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        model.draft = ""
+        onSubmitText(text)
+    }
+
+    private func focusInputIfShown() {
+        if showsInput { isInputFocused = true }
     }
 
     // MARK: - What you said
@@ -237,6 +312,7 @@ struct OverlayView: View {
     private var title: String {
         switch model.state {
         case .idle: model.shortcut.startInstruction
+        case .compose: "What can I do for you?"
         case .connecting: "Connecting…"
         case .listening: "Listening"
         case .working: model.workingStatus
@@ -248,6 +324,7 @@ struct OverlayView: View {
     private var subtitle: String? {
         switch model.state {
         case .listening: "Speak naturally. I'm here."
+        case .compose: "Type below, or \(model.shortcut.startInstruction.lowercased())."
         default: nil
         }
     }

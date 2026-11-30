@@ -22,7 +22,7 @@ final class MainWindowController {
     private let onCalendarToday: () -> Void
     private let onCalendarSelectDate: (Date) -> Void
     private let onCalendarOpenDay: (Date) -> Void
-    private let onSubmitTextCommand: (String) -> Void
+    private let onAskRequested: () -> Void
     private var window: NSWindow?
 
     init(
@@ -30,7 +30,7 @@ final class MainWindowController {
         firstConversation: FirstConversationModel, overlay: OverlayModel, onEndOnboardingConversation: @escaping () -> Void, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
         onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void,
         onCalendarModeChange: @escaping (CalendarViewMode) -> Void, onCalendarNavigate: @escaping (Int) -> Void,
-        onCalendarToday: @escaping () -> Void, onCalendarSelectDate: @escaping (Date) -> Void, onCalendarOpenDay: @escaping (Date) -> Void, onSubmitTextCommand: @escaping (String) -> Void
+        onCalendarToday: @escaping () -> Void, onCalendarSelectDate: @escaping (Date) -> Void, onCalendarOpenDay: @escaping (Date) -> Void, onAskRequested: @escaping () -> Void
     ) {
         self.appState = appState
         self.onboarding = onboarding
@@ -49,7 +49,7 @@ final class MainWindowController {
         self.onCalendarToday = onCalendarToday
         self.onCalendarSelectDate = onCalendarSelectDate
         self.onCalendarOpenDay = onCalendarOpenDay
-        self.onSubmitTextCommand = onSubmitTextCommand
+        self.onAskRequested = onAskRequested
     }
 
     func show() {
@@ -61,7 +61,7 @@ final class MainWindowController {
                     onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
                     onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory,
                     onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
-                    onCalendarToday: onCalendarToday, onCalendarSelectDate: onCalendarSelectDate, onCalendarOpenDay: onCalendarOpenDay, onSubmitTextCommand: onSubmitTextCommand
+                    onCalendarToday: onCalendarToday, onCalendarSelectDate: onCalendarSelectDate, onCalendarOpenDay: onCalendarOpenDay, onAskRequested: onAskRequested
                 )
             )
             let win = NSWindow(

@@ -5,6 +5,10 @@ final class OverlayModel: ObservableObject {
     @Published var shortcut: VoiceShortcut = .rightOption
     @Published var state: OverlayState = .idle
     @Published var transcript: String = ""
+    /// What the user has typed into the pop-up and not yet sent.
+    @Published var draft: String = ""
+    /// Changes whenever the pop-up should take keyboard focus, even if its state didn't change.
+    @Published var inputFocusToken = UUID()
     /// What Tonavo is actually doing right now while `.working` — "Checking
     /// your calendar…", "Looking at today…", "Updating your calendar…" —
     /// reported live by the server as it moves through each real step.

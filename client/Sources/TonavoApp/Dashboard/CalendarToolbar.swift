@@ -10,6 +10,7 @@ struct CalendarToolbar: View {
     var onModeChange: (CalendarViewMode) -> Void
     var onNavigate: (Int) -> Void
     var onToday: () -> Void
+    var onAsk: () -> Void
 
     @Environment(\.openURL) private var openURL
 
@@ -28,6 +29,15 @@ struct CalendarToolbar: View {
                 }
             }
             Spacer(minLength: 12)
+            Button(action: onAsk) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkle").foregroundStyle(Theme.gold)
+                    Text("Ask Tonavo")
+                    Text("⌘K").foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .buttonStyle(.bordered)
+            .accessibilityHint("Opens Tonavo to type or speak a request")
             Menu {
                 ForEach(CalendarViewMode.allCases, id: \.self) { option in
                     Button {
@@ -61,7 +71,7 @@ struct CalendarToolbar: View {
 }
 
 #Preview {
-    CalendarToolbar(anchor: .now, mode: .week, subtitle: "3 events · 2h free · next: Standup", onModeChange: { _ in }, onNavigate: { _ in }, onToday: {})
+    CalendarToolbar(anchor: .now, mode: .week, subtitle: "3 events · 2h free · next: Standup", onModeChange: { _ in }, onNavigate: { _ in }, onToday: {}, onAsk: {})
         .padding(24)
         .frame(width: 760)
         .background(Theme.background)

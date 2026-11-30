@@ -40,8 +40,6 @@ struct MonthDayCell: View {
         .padding(.horizontal, 4)
         .opacity(isInMonth ? 1 : 0.45)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border.opacity(0.5)).frame(width: 0.5) }
-        .overlay(alignment: .top) { Rectangle().fill(Theme.border.opacity(0.5)).frame(height: 0.5) }
     }
 
     private var dayNumber: some View {

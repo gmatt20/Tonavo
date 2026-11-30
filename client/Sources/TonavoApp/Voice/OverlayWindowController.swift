@@ -22,6 +22,8 @@ final class OverlayWindowController {
     /// Fired when the user picks one of the offered openings — booking it
     /// is the caller's job.
     var onSlotSelected: ((CandidateSlotDTO) -> Void)?
+    /// Fired when the user sends a typed request from the pop-up.
+    var onSubmitTextRequested: ((String) -> Void)?
     /// The overlay's resting height — matches what `OverlayView` renders for
     /// a single-line reply. A fresh `show()` always starts here; a longer
     /// reply grows the window from there via `updateHeight`.
@@ -33,6 +35,7 @@ final class OverlayWindowController {
     /// Too low a cap clips the reply no matter what the text view allows.
     private let maxHeight: CGFloat = 420
     private var window: NSWindow?
+    private var resignObserver: (any NSObjectProtocol)?
 
     func show() {
         if window == nil {
@@ -44,12 +47,13 @@ final class OverlayWindowController {
                     onAcceptPlan: { [weak self] in self?.onAcceptPlanRequested?() },
                     onUndo: { [weak self] in self?.onUndoRequested?() },
                     onSelectSlot: { [weak self] slot in self?.onSlotSelected?(slot) },
+                    onSubmitText: { [weak self] text in self?.onSubmitTextRequested?(text) },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }
                 )
             )
-            let panel = NSWindow(
+            let panel = OverlayPanel(
                 contentRect: NSRect(x: 0, y: 0, width: 440, height: defaultHeight),
-                styleMask: [.borderless],
+                styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
@@ -61,6 +65,11 @@ final class OverlayWindowController {
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
             window = panel
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.dismissIfAbandonedCompose() }
+            }
         } else {
             // Each new session starts compact again — it shouldn't inherit
             // the expanded height a previous long reply left behind.
@@ -68,6 +77,21 @@ final class OverlayWindowController {
         }
         positionNearTopCenter()
         window?.orderFrontRegardless()
+    }
+
+    /// Opens the pop-up ready for a typed request, with the keyboard in its field.
+    func showCompose() {
+        model.draft = ""
+        model.transcript = ""
+        model.state = .compose
+        model.inputFocusToken = UUID()
+        show()
+        window?.makeKey()
+    }
+
+    /// Clicking away from an empty, untouched compose box closes it, like Spotlight.
+    private func dismissIfAbandonedCompose() {
+        if model.state == .compose, model.draft.isEmpty { onDismissRequested?() }
     }
 
     func hide() {
