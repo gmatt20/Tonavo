@@ -27,6 +27,14 @@ struct ActionsMessage: Decodable {
     /// as ghost blocks until the user accepts or dismisses the plan.
     let proposedBlocks: [ProposedBlockDTO]?
 
+    /// Every block of a proposed plan, wherever the server put it. The server
+    /// attaches them to the plan_week action that produced them; the top-level
+    /// field is only read in case a response ever carries them there. Reading
+    /// only the top level meant no plan was ever shown.
+    var plannedBlocks: [ProposedBlockDTO] {
+        (proposedBlocks ?? []) + actions.flatMap { $0.proposedBlocks ?? [] }
+    }
+
     enum CodingKeys: String, CodingKey {
         case type, transcript, actions, reply
         case focusWindow = "focus_window"

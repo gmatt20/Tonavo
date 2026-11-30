@@ -13,9 +13,13 @@ struct ValidatedActionDTO: Decodable {
     /// Present only for a find_free_time action that found something open
     /// — real candidate times, for the Dashboard to highlight.
     let candidateSlots: [CandidateSlotDTO]?
+    /// Present only for a plan_week action: the concrete blocks the planner
+    /// proposed, which the server attaches to the action itself.
+    let proposedBlocks: [ProposedBlockDTO]?
 
     enum CodingKeys: String, CodingKey {
         case action, status, reason, undo
         case candidateSlots = "candidate_slots"
+        case proposedBlocks = "proposed_blocks"
     }
 }

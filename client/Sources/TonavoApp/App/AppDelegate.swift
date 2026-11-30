@@ -655,7 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndoDirection = .undo
         appState.highlightedSlots = message.actions.flatMap { $0.candidateSlots ?? [] }
         overlay.model.candidateSlots = appState.highlightedSlots
-        appState.proposedBlocks = message.proposedBlocks ?? []
+        appState.proposedBlocks = message.plannedBlocks
         overlay.model.proposedBlocks = appState.proposedBlocks
 
         await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
