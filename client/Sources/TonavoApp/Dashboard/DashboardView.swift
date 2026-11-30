@@ -26,6 +26,8 @@ struct DashboardView: View {
     var onCalendarToday: () -> Void
     /// Jumps the calendar to a day picked in the sidebar's mini-month.
     var onCalendarSelectDate: (Date) -> Void
+    /// Opens one day in the Day view — from a month cell or a week header.
+    var onCalendarOpenDay: (Date) -> Void
     /// The typed equivalent of a voice command — same server pipeline, same
     /// overlay presentation. See `AppDelegate.submitTextCommand(_:)`.
     var onSubmitTextCommand: (String) -> Void
@@ -89,7 +91,7 @@ struct DashboardView: View {
         case .home:
             HomeView(
                 appState: appState, onSubmitTextCommand: onSubmitTextCommand,
-                onSelectEvent: { selectedEvent = $0 }, onShowJournal: { section = .journal }
+                onSelectEvent: { selectedEvent = $0 }, onOpenDay: onCalendarOpenDay
             )
         case .journal:
             JournalView(
@@ -103,7 +105,8 @@ struct DashboardView: View {
 
     private var calendarToolbar: some View {
         CalendarToolbar(
-            anchor: appState.focusAnchor, mode: appState.calendarViewMode, onModeChange: onCalendarModeChange,
+            anchor: appState.focusAnchor, mode: appState.calendarViewMode,
+            subtitle: TodaySummary.line(for: appState.visibleTodayEvents), onModeChange: onCalendarModeChange,
             onNavigate: onCalendarNavigate, onToday: onCalendarToday
         )
         // Clears the traffic lights, which float over the top of this column.
@@ -143,14 +146,14 @@ struct DashboardView: View {
 
 #Preview("Signed out") {
     DashboardView(appState: AppState(), onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onCalendarOpenDay: { _ in }, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onCalendarOpenDay: { _ in }, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, week grid") {
@@ -183,7 +186,7 @@ struct DashboardView: View {
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onCalendarOpenDay: { _ in }, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, with history") {
@@ -201,5 +204,5 @@ struct DashboardView: View {
         ),
     ]
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onCalendarOpenDay: { _ in }, onSubmitTextCommand: { _ in })
 }

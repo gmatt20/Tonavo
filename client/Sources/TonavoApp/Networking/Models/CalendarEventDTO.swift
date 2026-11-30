@@ -98,16 +98,19 @@ struct CalendarEventTimeDTO: Codable {
     var isAllDay: Bool { date != nil }
 
     /// The best `Date` parsed from whichever field is actually set.
-    var resolvedDate: Date? {
+    var resolvedDate: Date? { resolvedDate(calendar: .current) }
+
+    /// An all-day event is a calendar date, not an instant: "2026-11-26" is
+    /// the 26th wherever the user is. Reading it as UTC midnight put it on
+    /// the previous evening in any timezone west of Greenwich, so it is
+    /// anchored to the start of that day in `calendar` instead.
+    func resolvedDate(calendar: Calendar) -> Date? {
         if let dateTime {
             return ISO8601DateFormatter().date(from: dateTime)
         }
-        if let date {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.timeZone = TimeZone(identifier: "UTC")
-            return formatter.date(from: date)
-        }
-        return nil
+        guard let date else { return nil }
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 }

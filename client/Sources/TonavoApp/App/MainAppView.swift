@@ -19,6 +19,7 @@ struct MainAppView: View {
     var onCalendarNavigate: (Int) -> Void
     var onCalendarToday: () -> Void
     var onCalendarSelectDate: (Date) -> Void
+    var onCalendarOpenDay: (Date) -> Void
     var onSubmitTextCommand: (String) -> Void
 
     var body: some View {
@@ -57,7 +58,7 @@ struct MainAppView: View {
                     appState: appState, onSignIn: onSignIn, accountActions: accountActions,
                     onUndoToggle: onUndoToggle, onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory,
                     onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
-                    onCalendarToday: onCalendarToday, onCalendarSelectDate: onCalendarSelectDate, onSubmitTextCommand: onSubmitTextCommand
+                    onCalendarToday: onCalendarToday, onCalendarSelectDate: onCalendarSelectDate, onCalendarOpenDay: onCalendarOpenDay, onSubmitTextCommand: onSubmitTextCommand
                 )
             }
         }

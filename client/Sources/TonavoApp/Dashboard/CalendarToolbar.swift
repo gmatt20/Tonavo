@@ -5,6 +5,8 @@ import SwiftUI
 struct CalendarToolbar: View {
     let anchor: Date
     let mode: CalendarViewMode
+    /// A quiet line under the title — today's status.
+    var subtitle: String?
     var onModeChange: (CalendarViewMode) -> Void
     var onNavigate: (Int) -> Void
     var onToday: () -> Void
@@ -13,16 +15,32 @@ struct CalendarToolbar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(anchor.formatted(.dateTime.month(.wide).year()))
-                .font(Theme.TypeScale.display)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 12)
-            Picker("View", selection: Binding(get: { mode }, set: onModeChange)) {
-                ForEach(CalendarViewMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(anchor.formatted(.dateTime.month(.wide).year()))
+                    .font(Theme.TypeScale.display)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(Theme.TypeScale.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
+            Spacer(minLength: 12)
+            Menu {
+                ForEach(CalendarViewMode.allCases, id: \.self) { option in
+                    Button {
+                        onModeChange(option)
+                    } label: {
+                        if option == mode { Label(option.label, systemImage: "checkmark") } else { Text(option.label) }
+                    }
+                }
+            } label: {
+                Text(mode.label)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.bordered)
             .fixedSize()
             Button("Today", action: onToday)
                 .buttonStyle(.bordered)
@@ -43,7 +61,7 @@ struct CalendarToolbar: View {
 }
 
 #Preview {
-    CalendarToolbar(anchor: .now, mode: .week, onModeChange: { _ in }, onNavigate: { _ in }, onToday: {})
+    CalendarToolbar(anchor: .now, mode: .week, subtitle: "3 events · 2h free · next: Standup", onModeChange: { _ in }, onNavigate: { _ in }, onToday: {})
         .padding(24)
         .frame(width: 760)
         .background(Theme.background)

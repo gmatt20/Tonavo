@@ -1,150 +1,127 @@
 import SwiftUI
 
-/// The "Home" sidebar destination — today's date, the ask bar, and a
-/// two-column body: the real navigable calendar grid on the left, a preview
-/// of recent activity plus a free-time stat on the right. Reads as an actual
-/// calendar, Google/Apple Calendar style, not a log: a single day is an
-/// hourly timeline; a week lays out as day columns sharing that same hourly
-/// timeline; a month is a true grid, weeks as rows; a year is a grid of mini
-/// month grids, like Calendar's Year view.
+/// The "Home" destination: the calendar, filling the window, with the ask bar
+/// floating beneath it. Day and week share one time grid; month is its own.
 struct HomeView: View {
     @ObservedObject var appState: AppState
     var onSubmitTextCommand: (String) -> Void
     var onSelectEvent: (CalendarEventDTO) -> Void
-    /// Switches the sidebar to Journal — "open journal" on the recent-activity
-    /// preview reuses the same destination rather than inventing a second view.
-    var onShowJournal: () -> Void
+    /// Jumps to a single day — from a week header, a month cell, or "N more".
+    var onOpenDay: (Date) -> Void
 
     @State private var textCommand = ""
     @FocusState private var isAskFocused: Bool
 
-    /// Below this the two columns stop fitting side by side — the schedule's
-    /// own navigation controls need roughly 330pt before the 300pt activity
-    /// column and the padding are accounted for — so they stack instead of
-    /// overflowing the window.
-    private static let twoColumnMinWidth: CGFloat = 720
-
     var body: some View {
-        GeometryReader { proxy in
-            let isNarrow = proxy.size.width < Self.twoColumnMinWidth
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    header
-                    askBar
-                    intentChips
-                    body(isNarrow: isNarrow)
-                }
-                .padding(32)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
+        calendar
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+            .safeAreaInset(edge: .bottom, spacing: 0) { askArea }
+    }
+
+    // MARK: - Calendar
+
+    /// The window the current mode shows, derived from a date safely inside
+    /// the focus window rather than from its exact edges.
+    private var window: (start: Date, end: Date) {
+        appState.calendarViewMode.window(containing: appState.focusAnchor)
+    }
+
+    private var days: [Date] {
+        let calendar = Calendar.current
+        var days: [Date] = []
+        var cursor = window.start
+        while cursor < window.end {
+            days.append(cursor)
+            cursor = calendar.date(byAdding: .day, value: 1, to: cursor) ?? window.end
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
+        return days
     }
 
     @ViewBuilder
-    private func body(isNarrow: Bool) -> some View {
-        if isNarrow {
-            VStack(alignment: .leading, spacing: 20) {
-                scheduleCard
-                contextColumn
+    private var calendar: some View {
+        switch appState.calendarViewMode {
+        case .day, .week:
+            TimeGridView(
+                days: days, events: appState.visiblePreviewEvents, openSlots: appState.highlightedSlots,
+                proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent, onOpenDay: onOpenDay
+            )
+        case .month:
+            VStack(spacing: 0) {
+                Divider().overlay(Theme.border.opacity(0.6))
+                MonthGridView(
+                    monthStart: window.start, events: appState.visiblePreviewEvents,
+                    onSelectEvent: onSelectEvent, onOpenDay: onOpenDay
+                )
             }
-        } else {
-            HStack(alignment: .top, spacing: 20) {
-                scheduleCard
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                contextColumn
-                    .frame(width: 300, alignment: .topLeading)
-            }
         }
     }
 
-    // MARK: - Header
+    // MARK: - Ask
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(headerStatus)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
+    private var askArea: some View {
+        VStack(spacing: 8) {
+            if !appState.proposedBlocks.isEmpty { planPill }
+            if isAskFocused && textCommand.isEmpty { intentChips }
+            askBar
         }
+        .frame(maxWidth: 640)
+        .padding(.horizontal, Theme.Spacing.margin)
+        .padding(.bottom, 16)
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity)
     }
 
-    /// A functional one-liner instead of a mood: how much is on today, how
-    /// much is open, and what's next — the glanceable answer the old filler
-    /// subtitle wasn't giving.
-    private var headerStatus: String {
-        let events = appState.visibleTodayEvents
-        var parts: [String] = [events.count == 1 ? "1 event" : "\(events.count) events"]
-        let gap = FreeTimeToday.longestRemainingGap(in: events)
-        if gap > 0 { parts.append("\(FreeTimeToday.formatted(gap)) free") }
-        let now = Date()
-        if let next = events
-            .compactMap({ event -> (CalendarEventDTO, Date)? in
-                guard !event.start.isAllDay, let start = event.start.resolvedDate, start > now else { return nil }
-                return (event, start)
-            })
-            .min(by: { $0.1 < $1.1 })
-        {
-            parts.append("next: \(next.0.summary ?? "Untitled")")
-        }
-        return parts.joined(separator: " · ")
+    private var planPill: some View {
+        Label("Plan ready · \(appState.proposedBlocks.count) blocks — accept or adjust it by voice", systemImage: "sparkles")
+            .font(Theme.TypeScale.caption)
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .surface(radius: 999)
     }
 
-    // MARK: - Intent chips
-
-    /// Quick-start prompts that fill the ask bar — the difference between "a
-    /// text box" and "an assistant that can actually do things."
+    /// Quick-start prompts that fill the ask bar, shown while it is focused and empty.
     private var intentChips: some View {
         HStack(spacing: 8) {
-            ForEach(Array(Self.intentPrompts.enumerated()), id: \.offset) { _, chip in
-                Button(chip.0) {
-                    textCommand = chip.1
-                    isAskFocused = true
-                }
-                    .font(.system(size: 12, weight: .medium))
+            ForEach(Self.intentPrompts, id: \.title) { prompt in
+                Button(prompt.title) { textCommand = prompt.command }
+                    .font(Theme.TypeScale.caption)
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.textPrimary.opacity(0.05), in: Capsule())
+                    .padding(.vertical, 5)
+                    .surface(radius: 999)
                     .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
         }
     }
 
-    private static let intentPrompts: [(String, String)] = [
+    private static let intentPrompts: [(title: String, command: String)] = [
         ("Plan my week", "Plan my week: "),
         ("What's my day", "What's my day?"),
         ("Find focus time", "Find me some focus time"),
         ("What's next", "What's my next meeting?"),
     ]
 
-    // MARK: - Ask bar
-
     /// The typed equivalent of a voice command — same server pipeline, same
     /// overlay presentation. See `AppDelegate.submitTextCommand(_:)`.
     private var askBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: "sparkle")
-                .font(.system(size: 13))
                 .foregroundStyle(Theme.gold)
-                .frame(width: 28, height: 28)
-                .background(Theme.brand, in: RoundedRectangle(cornerRadius: 8))
             TextField("Ask Tonavo to plan, find or move anything…", text: $textCommand)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(Theme.TypeScale.body)
                 .focused($isAskFocused)
                 .onSubmit(submitTextCommand)
             Image(systemName: "return")
-                .font(.system(size: 11, weight: .semibold))
+                .font(Theme.TypeScale.caption)
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .surface()
+        .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
     }
 
     private func submitTextCommand() {
@@ -152,190 +129,5 @@ struct HomeView: View {
         guard !transcript.isEmpty else { return }
         textCommand = ""
         onSubmitTextCommand(transcript)
-    }
-
-    // MARK: - Schedule (left column)
-
-    private var scheduleCard: some View {
-        Group {
-            if appState.calendarViewMode == .day, appState.visiblePreviewEvents.isEmpty, appState.proposedBlocks.isEmpty {
-                emptyDay
-            } else {
-                switch appState.calendarViewMode {
-                case .day:
-                    CalendarDayTimeline(
-                        events: appState.visiblePreviewEvents, highlightedSlots: appState.highlightedSlots,
-                        proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent,
-                        now: Calendar.current.isDateInToday(appState.focusWindowStart) ? Date() : nil
-                    )
-                case .week:
-                    CalendarWeekTimeline(
-                        days: previewDays, highlightedSlots: appState.highlightedSlots,
-                        proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent,
-                        now: Date()
-                    )
-                case .month:
-                    CalendarMonthGrid(monthStart: displayWindow.start, events: appState.visiblePreviewEvents, onSelectEvent: onSelectEvent)
-                }
-            }
-        }
-        .surface()
-    }
-
-    /// A blank day is an invitation, not a dead end.
-    private var emptyDay: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Nothing scheduled.")
-                .font(Theme.TypeScale.body.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary.opacity(0.8))
-            Text("Want me to find you some room?")
-                .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.textSecondary)
-            HStack(spacing: 8) {
-                Button("Find 2h focus") { onSubmitTextCommand("Find me two hours of focus time today.") }
-                Button("What's on today") { onSubmitTextCommand("What do I have today?") }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.cardPadding)
-    }
-
-    /// `focusWindowStart`/`End` nudged inward, away from their own exact
-    /// boundaries. The server computes those boundaries as precise UTC
-    /// instants with no idea what timezone the user is actually in — UTC
-    /// midnight for "November 1" is still the evening of October 31 in any
-    /// timezone west of Greenwich. Reading "which day/month/year" straight
-    /// off a boundary is fragile right at that edge; reading it from a
-    /// point nudged safely inward is not. Capped at half the window's own
-    /// span so a very short window can't have its ends cross.
-    private var displayWindow: (start: Date, end: Date) {
-        let start = appState.focusWindowStart
-        let end = appState.focusWindowEnd
-        let nudge = min(43_200, end.timeIntervalSince(start) / 2)
-        return (start.addingTimeInterval(nudge), end.addingTimeInterval(-nudge))
-    }
-
-    /// Every day in the focus window, each carrying just the events that
-    /// actually fall on it — including empty days, so a quiet Wednesday in
-    /// the middle of a busy week still shows up as its own column.
-    private var previewDays: [CalendarPreviewDay] {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: displayWindow.start)
-        let end = max(displayWindow.end, calendar.date(byAdding: .day, value: 1, to: start) ?? start)
-
-        var days: [CalendarPreviewDay] = []
-        var cursor = start
-        while cursor < end {
-            let nextDay = calendar.date(byAdding: .day, value: 1, to: cursor) ?? end
-            let events = appState.visiblePreviewEvents.filter { event in
-                guard let eventDate = event.start.resolvedDate else { return false }
-                return eventDate >= cursor && eventDate < nextDay
-            }
-            days.append(CalendarPreviewDay(date: cursor, events: events))
-            cursor = nextDay
-        }
-        return days
-    }
-
-    // MARK: - Context column
-
-    /// What's useful *beside* the calendar: what's coming up, how much room is
-    /// left (with an action attached), and whether a plan is waiting. Nothing
-    /// here duplicates Journal any more.
-    private var contextColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            upNextCard
-            freeTimeCard
-            if !appState.proposedBlocks.isEmpty {
-                planCard
-            }
-            Button("Open journal", action: onShowJournal)
-                .buttonStyle(.plain)
-                .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
-    private var nextEvent: CalendarEventDTO? {
-        let now = Date()
-        return appState.visibleTodayEvents
-            .filter { !$0.start.isAllDay }
-            .compactMap { event -> (CalendarEventDTO, Date)? in
-                guard let start = event.start.resolvedDate, start > now else { return nil }
-                return (event, start)
-            }
-            .min(by: { $0.1 < $1.1 })?.0
-    }
-
-    private var upNextCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Up next")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-            if let next = nextEvent {
-                Text(next.summary ?? "Untitled")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
-                Text(next.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                Text("Nothing else today")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary.opacity(0.7))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .surface()
-    }
-
-    private var freeTimeCard: some View {
-        let gap = FreeTimeToday.longestRemainingGap(in: appState.visibleTodayEvents)
-        return Button {
-            onSubmitTextCommand("Block two hours of focus time today.")
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Free time")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                Text(gap > 0 ? FreeTimeToday.formatted(gap) : "—")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(gap > 0 ? "Your longest open window today" : "Nothing open left today")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textSecondary)
-                if gap > 0 {
-                    Text("Block 2h of focus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.gold)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Theme.selected, in: RoundedRectangle(cornerRadius: 16))
-            .contentShape(RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var planCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Plan ready")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-            Text("\(appState.proposedBlocks.count) blocks")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            Text("Accept or adjust it in the voice panel.")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Theme.selected, in: RoundedRectangle(cornerRadius: 16))
     }
 }
