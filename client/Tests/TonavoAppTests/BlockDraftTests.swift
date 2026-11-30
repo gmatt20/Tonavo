@@ -91,3 +91,40 @@ struct BlockDraftTests {
         #expect(draft.interval == span(time(10), time(11)))
     }
 }
+
+// MARK: - Nothing the mouse can do may trap
+
+extension BlockDraftTests {
+    /// A small deterministic generator, so a failure replays exactly.
+    private struct Lcg {
+        var state: UInt64
+        mutating func next(_ range: ClosedRange<Int>) -> Int {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return range.lowerBound + Int((state >> 33) % UInt64(range.count))
+        }
+    }
+
+    @Test func anySequenceOfDrawingMovingAndResizingStaysInsideTheWindowAndNeverTraps() {
+        var random = Lcg(state: 42)
+        for _ in 0..<3000 {
+            // Windows that start and end on odd minutes, as busy events leave them.
+            let start = time(7).addingTimeInterval(TimeInterval(random.next(0...600)) * 60)
+            let length = TimeInterval(random.next(45...600)) * 60
+            let bounds = DateInterval(start: start, duration: length)
+            func moment() -> Date { start.addingTimeInterval(TimeInterval(random.next(-120...720)) * 60) }
+
+            var draft = BlockDraft.drawing(from: moment(), to: moment(), in: bounds, calendar: Self.utc)
+            for _ in 0..<6 {
+                switch random.next(0...3) {
+                case 0: draft = draft.moved(by: TimeInterval(random.next(-600...600)) * 60)
+                case 1: draft = draft.resizingStart(to: moment())
+                case 2: draft = draft.resizingEnd(to: moment())
+                default: draft = BlockDraft.clicked(at: moment(), in: bounds, calendar: Self.utc)
+                }
+                #expect(draft.interval.start >= bounds.start)
+                #expect(draft.interval.end <= bounds.end)
+                #expect(draft.interval.duration > 0)
+            }
+        }
+    }
+}

@@ -49,14 +49,18 @@ struct TimeGridDayColumn: View {
                 ForEach(proposedBlocks.filter { $0.start < dayEnd && $0.end > dayStart }) { block in
                     suggestion(block.title, start: block.start, end: block.end, tint: Theme.softJade, width: geometry.size.width)
                 }
-                if let binding = Binding($draft), Calendar.current.isDate(binding.wrappedValue.interval.start, inSameDayAs: day) {
-                    let interval = binding.wrappedValue.interval
+                if let current = draft, Calendar.current.isDate(current.interval.start, inSameDayAs: day) {
                     TimeGridDraftBlock(
-                        draft: binding, hourHeight: hourHeight,
-                        onCommit: { commit(binding.wrappedValue) }, onCancel: { draft = nil }
+                        draft: current, hourHeight: hourHeight,
+                        onUpdate: { draft = $0 },
+                        onCommit: { title in commit(current, title: title) },
+                        onCancel: { draft = nil }
                     )
-                    .frame(width: max(geometry.size.width - 6, 0), height: max(CGFloat(interval.duration / 3600) * hourHeight, 14))
-                    .offset(x: 2, y: yOffset(interval.start))
+                    .frame(
+                        width: max(geometry.size.width - 6, 0),
+                        height: max(CGFloat(current.interval.duration / 3600) * hourHeight, 14)
+                    )
+                    .offset(x: 2, y: yOffset(current.interval.start))
                 }
             }
         }
@@ -71,9 +75,11 @@ struct TimeGridDayColumn: View {
         }
     }
 
-    /// Books the block the user shaped, then clears the draft.
-    private func commit(_ block: BlockDraft) {
-        blockCreator.create(block.title, block.interval)
+    /// Books the block the user shaped, then clears the draft. A second call for
+    /// a draft that is already gone does nothing.
+    private func commit(_ block: BlockDraft, title: String) {
+        guard draft != nil else { return }
+        blockCreator.create(title, block.interval)
         draft = nil
     }
 

@@ -3,10 +3,16 @@ import SwiftUI
 /// The block you are shaping: dashed gold, so it reads as yours and not yet
 /// booked. Drag its body to move it, its top or bottom edge to resize it, and
 /// name it in the popover. Nothing is booked until you press Add.
+///
+/// It takes the draft as a plain value and reports changes through closures.
+/// A binding to the draft would outlive the draft — the draft is removed the
+/// moment it is booked or cancelled, while this view and its popover are still
+/// on screen for a frame — and reading it then is a crash.
 struct TimeGridDraftBlock: View {
-    @Binding var draft: BlockDraft
+    let draft: BlockDraft
     let hourHeight: CGFloat
-    var onCommit: () -> Void
+    var onUpdate: (BlockDraft) -> Void
+    var onCommit: (String) -> Void
     var onCancel: () -> Void
 
     @State private var showsNaming = false
@@ -30,7 +36,15 @@ struct TimeGridDraftBlock: View {
             .gesture(dragging { $0.moved(by: $1) })
             .onTapGesture { showsNaming = true }
             .popover(isPresented: $showsNaming, arrowEdge: .trailing) {
-                BlockNamePopover(title: $draft.title, rangeText: rangeText, onAdd: onCommit, onCancel: onCancel)
+                BlockNamePopover(
+                    initialTitle: draft.title, rangeText: rangeText,
+                    onTitleChange: { title in
+                        var updated = draft
+                        updated.title = title
+                        onUpdate(updated)
+                    },
+                    onAdd: onCommit, onCancel: onCancel
+                )
             }
             .onAppear { showsNaming = !draft.isDrawing }
             .onChange(of: draft.isDrawing) { _, drawing in showsNaming = !drawing }
@@ -73,7 +87,7 @@ struct TimeGridDraftBlock: View {
                 showsNaming = false
                 let origin = dragOrigin ?? draft
                 dragOrigin = origin
-                draft = apply(origin, TimeInterval(value.translation.height / hourHeight) * 3600)
+                onUpdate(apply(origin, TimeInterval(value.translation.height / hourHeight) * 3600))
             }
             .onEnded { _ in
                 dragOrigin = nil
