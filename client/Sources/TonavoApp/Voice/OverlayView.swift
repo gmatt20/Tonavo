@@ -36,9 +36,17 @@ struct OverlayView: View {
     var onSelectSlot: (CandidateSlotDTO) -> Void = { _ in }
     /// Sends a typed request through the same pipeline as a spoken one.
     var onSubmitText: (String) -> Void = { _ in }
+    /// Fired when the user clicks into the text field while Tonavo is still
+    /// listening — typing takes over from the microphone.
+    var onBeginTyping: () -> Void = {}
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
     @FocusState private var isInputFocused: Bool
+
+    /// The glass sits inside a transparent margin the shadow is drawn into —
+    /// a system window shadow can't follow a rounded shape reliably.
+    static let shadowInset: CGFloat = 28
+    static let contentWidth: CGFloat = 440
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -61,12 +69,17 @@ struct OverlayView: View {
             }
         }
         .padding(16)
-        .frame(width: 440, alignment: .leading)
+        .frame(width: Self.contentWidth, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+        .padding(Self.shadowInset)
         .animation(.smooth(duration: 0.3), value: model.state)
         .onAppear { focusInputIfShown() }
         .onChange(of: model.state) { focusInputIfShown() }
         .onChange(of: model.inputFocusToken) { focusInputIfShown() }
+        .onChange(of: isInputFocused) { _, focused in
+            if focused, isListeningOrConnecting { onBeginTyping() }
+        }
         .background(
             GeometryReader { geo in
                 Color.clear.preference(key: OverlayHeightKey.self, value: geo.size.height)
@@ -123,8 +136,20 @@ struct OverlayView: View {
     /// pop-up first opens, and after a reply or an error, as a follow-up.
     private var showsInput: Bool {
         switch model.state {
-        case .compose, .result, .error: true
+        case .compose, .result, .error, .connecting, .listening: true
         default: false
+        }
+    }
+
+    private var isListeningOrConnecting: Bool {
+        model.state == .listening || model.state == .connecting
+    }
+
+    private var inputPlaceholder: String {
+        switch model.state {
+        case .compose: "Ask Tonavo to plan, find or move anything…"
+        case .connecting, .listening: "Or type instead…"
+        default: "Ask a follow-up…"
         }
     }
 
@@ -133,10 +158,7 @@ struct OverlayView: View {
             Image(systemName: "sparkle")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.gold)
-            TextField(
-                model.state == .compose ? "Ask Tonavo to plan, find or move anything…" : "Ask a follow-up…",
-                text: $model.draft
-            )
+            TextField(inputPlaceholder, text: $model.draft)
             .textFieldStyle(.plain)
             .font(.system(size: 13))
             .focused($isInputFocused)
@@ -177,8 +199,10 @@ struct OverlayView: View {
         onSubmitText(text)
     }
 
+    /// Takes the keyboard only when nothing is being said: while listening the
+    /// field waits for the user to click it, so it never interrupts the mic.
     private func focusInputIfShown() {
-        if showsInput { isInputFocused = true }
+        if showsInput, !isListeningOrConnecting { isInputFocused = true }
     }
 
     // MARK: - What you said

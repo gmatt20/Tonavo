@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overlay.onSlotSelected = { [weak self] slot in self?.bookCandidateSlot(slot) }
         overlay.onSubmitTextRequested = { [weak self] text in self?.submitTextCommand(text) }
+        overlay.onBeginTypingRequested = { [weak self] in self?.switchToTyping() }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }
         }
@@ -482,6 +483,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day().hour().minute()
         style.timeZone = TimeZone(identifier: appState.effectiveTimeZoneIdentifier) ?? .autoupdatingCurrent
         submitTextCommand("Book it on \(slot.start.formatted(style)).")
+    }
+
+    /// The user clicked the pop-up's text field while it was listening: stop
+    /// the microphone without sending anything and hand over to typing.
+    private func switchToTyping() {
+        cancelInFlightWork()
+        hotkey.resetRecording()
+        overlay.model.transcript = ""
+        overlay.model.state = .compose
     }
 
     /// Opens the pop-up for a typed request — unless Tonavo is already

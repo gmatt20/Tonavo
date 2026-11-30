@@ -33,7 +33,6 @@ struct CalendarToolbar: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").foregroundStyle(Theme.gold)
                     Text("Ask Tonavo")
-                    Text("⌘K").foregroundStyle(Theme.textSecondary)
                 }
             }
             .buttonStyle(.bordered)

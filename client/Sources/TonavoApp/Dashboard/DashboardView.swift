@@ -61,14 +61,6 @@ struct DashboardView: View {
         // is the higher of the two, the content refuses to shrink and spills
         // out of the window instead (clipped sidebar, columns off the edge).
         .frame(minWidth: 680, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
-        .background {
-            // A hidden button is the reliable way to register a global
-            // keyboard shortcut in a SwiftUI window without a menu command.
-            Button("") { onAskRequested() }
-                .keyboardShortcut("k", modifiers: .command)
-                .opacity(0)
-                .frame(width: 1, height: 1)
-        }
         .sheet(item: $selectedEvent) { event in
             EventDetailSheet(event: event, onDismiss: { selectedEvent = nil })
         }

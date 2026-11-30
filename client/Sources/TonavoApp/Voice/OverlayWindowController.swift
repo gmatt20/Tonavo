@@ -24,16 +24,19 @@ final class OverlayWindowController {
     var onSlotSelected: ((CandidateSlotDTO) -> Void)?
     /// Fired when the user sends a typed request from the pop-up.
     var onSubmitTextRequested: ((String) -> Void)?
+    /// Fired when the user clicks into the text field mid-listening — stopping
+    /// the microphone without sending is the caller's job.
+    var onBeginTypingRequested: (() -> Void)?
     /// The overlay's resting height — matches what `OverlayView` renders for
     /// a single-line reply. A fresh `show()` always starts here; a longer
     /// reply grows the window from there via `updateHeight`.
-    private let defaultHeight: CGFloat = 100
+    private let defaultHeight: CGFloat = 100 + 2 * OverlayView.shadowInset
     /// Caps how far the panel grows — like Siri's result card, it makes room
     /// for real content without taking over the screen. Raised for the
     /// card layout: the header, a transcript card and a confirm row can all
     /// be on screen at once, and a conflict explanation runs several lines.
     /// Too low a cap clips the reply no matter what the text view allows.
-    private let maxHeight: CGFloat = 420
+    private let maxHeight: CGFloat = 420 + 2 * OverlayView.shadowInset
     private var window: NSWindow?
     private var resignObserver: (any NSObjectProtocol)?
 
@@ -48,20 +51,22 @@ final class OverlayWindowController {
                     onUndo: { [weak self] in self?.onUndoRequested?() },
                     onSelectSlot: { [weak self] slot in self?.onSlotSelected?(slot) },
                     onSubmitText: { [weak self] text in self?.onSubmitTextRequested?(text) },
+                    onBeginTyping: { [weak self] in self?.onBeginTypingRequested?() },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }
                 )
             )
             let panel = OverlayPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 440, height: defaultHeight),
+                contentRect: NSRect(x: 0, y: 0, width: OverlayView.contentWidth + 2 * OverlayView.shadowInset, height: defaultHeight),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
+            hosting.focusRingType = .none
             panel.contentView = hosting
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.level = .floating
-            panel.hasShadow = true
+            panel.hasShadow = false
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
             window = panel
@@ -124,7 +129,7 @@ final class OverlayWindowController {
     private func positionNearTopCenter() {
         guard let window, let screen = NSScreen.main else { return }
         let x = screen.frame.midX - window.frame.width / 2
-        let y = screen.frame.maxY - 140
+        let y = screen.frame.maxY - 140 + OverlayView.shadowInset
         window.setFrameOrigin(NSPoint(x: x, y: y))
     }
 }

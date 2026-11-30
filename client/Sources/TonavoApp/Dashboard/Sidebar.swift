@@ -59,7 +59,6 @@ struct Sidebar: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            footerRow("Ask Tonavo", hint: "⌘K")
             footerRow(voiceShortcut.requiresDoublePress ? "Talk (double-press)" : "Talk", hint: voiceShortcut.title)
         }
         .font(Theme.TypeScale.caption)
