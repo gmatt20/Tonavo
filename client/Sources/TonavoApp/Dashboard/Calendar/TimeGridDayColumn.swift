@@ -10,6 +10,8 @@ struct TimeGridDayColumn: View {
     let hourHeight: CGFloat
     var onSelectEvent: (CalendarEventDTO) -> Void
 
+    @Environment(\.commandSubmitter) private var commandSubmitter
+
     /// An event with the span it occupies on this day.
     private struct Placed: Identifiable {
         let event: CalendarEventDTO
@@ -25,6 +27,15 @@ struct TimeGridDayColumn: View {
             let placed = placedEvents
             let slots = EventOverlapLayout.slots(for: placed.map(\.span))
             ZStack(alignment: .topLeading) {
+                ForEach(OpenWindows.compute(on: day, events: events), id: \.start) { window in
+                    let height = max(CGFloat(window.duration / 3600) * hourHeight, 22)
+                    TimeGridOpenBand(window: window, height: height) {
+                        commandSubmitter.submit(
+                            OpenWindows.reservationRequest(for: OpenWindows.focusBlock(in: window)))
+                    }
+                    .frame(width: max(geometry.size.width - 6, 0), height: height - 1)
+                    .offset(x: 2, y: yOffset(window.start))
+                }
                 ForEach(Array(placed.enumerated()), id: \.element.id) { index, item in
                     let slot = slots[index]
                     let width = (geometry.size.width - 6) / CGFloat(slot.columnCount)

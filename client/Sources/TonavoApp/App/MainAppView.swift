@@ -21,6 +21,7 @@ struct MainAppView: View {
     var onCalendarSelectDate: (Date) -> Void
     var onCalendarOpenDay: (Date) -> Void
     var onAskRequested: () -> Void
+    var onSubmitCommand: @MainActor @Sendable (String) -> Void
 
     var body: some View {
         Group {
@@ -64,6 +65,7 @@ struct MainAppView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+        .environment(\.commandSubmitter, CommandSubmitter(submit: onSubmitCommand))
     }
 
     private func continueShortcut() {
