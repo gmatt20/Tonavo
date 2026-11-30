@@ -246,6 +246,28 @@ CASES: list[Case] = [
         "I need gym three times, two afternoons on the project, and Friday evening free.",
         [{"type": "plan_week", "goals": {"Gym": 3, "Project": 2}}],
     ),
+    # Planning a single day around what is already there.
+    Case(
+        "Plan my day: gym for an hour, read for 30 minutes, and play guitar for 30 minutes.",
+        [{
+            "type": "plan_week", "goals": {"Gym": 1, "Read": 1, "Guitar": 1}, "only": True,
+            "durations": {"Gym": 60, "Read": 30, "Guitar": 30}, "contains": [at(MON, 15)], "max_span_days": 1,
+        }],
+    ),
+    Case(
+        "Plan tomorrow with an hour at the gym in the morning and 30 minutes of guitar after dinner.",
+        [{
+            "type": "plan_week", "goals": {"Gym": 1, "Guitar": 1}, "only": True,
+            "time_of_day": {"Gym": "morning", "Guitar": "evening"}, "contains": [at(TUE, 15)], "max_span_days": 1,
+        }],
+    ),
+    Case(
+        "Plan a day for me where I can go to the gym for an hour, read for an hour, and so on.",
+        [{
+            "type": "plan_week", "goals": {"Gym": 1, "Read": 1}, "only": True,
+            "contains": [at(MON, 15)], "max_span_days": 1,
+        }],
+    ),
     # Deleting events.
     Case("Cancel my dentist appointment.", [delete("evt_dentist_sat")]),
     Case("Delete the design review.", [delete("evt_design_tue")]),

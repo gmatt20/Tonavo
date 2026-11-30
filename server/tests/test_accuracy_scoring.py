@@ -4,6 +4,7 @@ a regression, and an over-strict one would manufacture false failures.
 """
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from app.intent.accuracy import score_case
 from app.schemas.actions import (
@@ -19,6 +20,7 @@ from app.schemas.actions import (
     UpdateEvent,
 )
 
+PT = ZoneInfo("America/Los_Angeles")
 NOW = datetime(2026, 11, 16, 15, 0, tzinfo=timezone.utc)
 LATER = NOW + timedelta(hours=1)
 
@@ -286,3 +288,48 @@ def test_plan_with_the_wrong_count_fails():
     )
     result = score_case([{"type": "plan_week", "goals": {"gym": 3}}], [action])
     assert not result.passed
+
+
+# --- Judging the shape of a plan, not just its titles -------------------------
+
+def _day_plan(goals, *, start=datetime(2026, 11, 17, 0, 0, tzinfo=PT), days=1):
+    return PlanWeek(confidence=0.9, window_start=start, window_end=start + timedelta(days=days), goals=goals)
+
+
+def test_a_plan_is_checked_for_each_goals_duration():
+    plan = _day_plan([PlanGoal(title="Gym", duration_minutes=60), PlanGoal(title="Read", duration_minutes=30)])
+    good = {"type": "plan_week", "goals": {"Gym": 1, "Read": 1}, "durations": {"Gym": 60, "Read": 30}}
+    bad = {"type": "plan_week", "goals": {"Gym": 1, "Read": 1}, "durations": {"Gym": 60, "Read": 45}}
+
+    assert score_case([good], [plan]).passed
+    assert not score_case([bad], [plan]).passed
+
+
+def test_a_plan_is_checked_for_a_goals_time_of_day():
+    plan = _day_plan([PlanGoal(title="Gym", time_of_day="morning"), PlanGoal(title="Guitar", time_of_day="evening")])
+    spec = {"type": "plan_week", "goals": {"Gym": 1, "Guitar": 1}, "time_of_day": {"Gym": "morning", "Guitar": "evening"}}
+    wrong = {"type": "plan_week", "goals": {"Gym": 1, "Guitar": 1}, "time_of_day": {"Gym": "evening"}}
+
+    assert score_case([spec], [plan]).passed
+    assert not score_case([wrong], [plan]).passed
+
+
+def test_a_plan_that_invents_extra_activities_fails_when_only_is_set():
+    plan = _day_plan([PlanGoal(title="Gym"), PlanGoal(title="Meditate")])
+    strict = {"type": "plan_week", "goals": {"Gym": 1}, "only": True}
+    loose = {"type": "plan_week", "goals": {"Gym": 1}}
+
+    assert not score_case([strict], [plan]).passed
+    assert score_case([loose], [plan]).passed
+
+
+def test_a_day_plan_must_cover_the_day_and_stay_within_it():
+    plan = _day_plan([PlanGoal(title="Gym")])
+    noon = datetime(2026, 11, 17, 12, 0, tzinfo=PT)
+    day_spec = {"type": "plan_week", "goals": {"Gym": 1}, "contains": [noon], "max_span_days": 1}
+    week_plan = _day_plan([PlanGoal(title="Gym")], days=7)
+    wrong_day = {"type": "plan_week", "goals": {"Gym": 1}, "contains": [datetime(2026, 11, 20, 12, tzinfo=PT)]}
+
+    assert score_case([day_spec], [plan]).passed
+    assert not score_case([day_spec], [week_plan]).passed
+    assert not score_case([wrong_day], [plan]).passed

@@ -167,6 +167,12 @@ def _planned_blocks(action: PlanWeek, events: list[dict]) -> list[dict]:
     ]
 
 
+def _planning_status(plans: list[PlanWeek]) -> str:
+    """"Finding time in your day…" for a one-day plan, "…your week…" otherwise."""
+    one_day = bool(plans) and all(plan.window_end - plan.window_start <= timedelta(days=1, hours=1) for plan in plans)
+    return "Finding time in your day…" if one_day else "Finding time in your week…"
+
+
 def _final_reply(model_reply: str, results: list[dict]) -> str:
     """The model's reply is grounded in calendar context fetched before the
     command ran, so it can't know about a rejected or failed write — those
@@ -295,7 +301,7 @@ async def _resolve_command(
         if has_writes:
             await status("Updating your calendar…")
         if any(v.status == ValidationStatus.OK and isinstance(v.action, PlanWeek) for v in validated):
-            await status("Finding time in your week…")
+            await status(_planning_status([v.action for v in validated if isinstance(v.action, PlanWeek)]))
         results = await _apply_validated(calendar, validated, calendar_context["events"])
         reply = _final_reply(intent_result.reply, results)
         # One short, concrete nudge when today is actually back to back — the

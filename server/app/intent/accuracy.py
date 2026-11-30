@@ -174,14 +174,29 @@ def _matches_update(spec: dict, action: UpdateEvent) -> bool:
 
 def _matches_plan(spec: dict, action: PlanWeek) -> bool:
     """Check a plan's goals by title and count, not its resolved times — the
-    planner, not the model, decides those."""
+    planner, not the model, decides those. Optionally also, per goal title:
+    ``durations`` (minutes) and ``time_of_day``; for the plan as a whole:
+    ``max_span_days``, ``contains`` (instants its window must cover) and
+    ``only`` (no goals beyond the named ones — a plan must not invent
+    activities the user never asked for)."""
     expected = spec.get("goals")
     if expected is not None:
         for title, count in expected.items():
             match = next((goal for goal in action.goals if _text_matches(title, goal.title)), None)
             if match is None or match.count != count:
                 return False
-    return True
+            wanted_minutes = spec.get("durations", {}).get(title)
+            if wanted_minutes is not None and match.duration_minutes != wanted_minutes:
+                return False
+            wanted_time = spec.get("time_of_day", {}).get(title)
+            if wanted_time is not None and match.time_of_day != wanted_time:
+                return False
+        if spec.get("only") and len(action.goals) != len(expected):
+            return False
+    start, end = action.window_start, action.window_end
+    if "max_span_days" in spec and (end <= start or (end - start) > timedelta(days=spec["max_span_days"])):
+        return False
+    return all(start <= anchor <= end for anchor in spec.get("contains", []))
 
 
 def _matches_read(spec: dict, action) -> bool:

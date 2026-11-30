@@ -139,7 +139,10 @@ class PlanGoal(BaseModel):
     """One kind of thing to make room for in the planned week."""
 
     title: str = Field(description='What to block, e.g. "Gym".')
-    count: int = Field(default=1, ge=1, le=14, description="How many times this week.")
+    count: int = Field(
+        default=1, ge=1, le=14,
+        description="How many times in the planned window: for a whole week, how many times that week; for a single day, 1.",
+    )
     duration_minutes: int = Field(
         default=60, ge=15, le=480, description="How long each block should be, in minutes."
     )
@@ -167,7 +170,7 @@ class ProposedBlock(BaseModel):
 
 
 class PlanWeek(ActionBase):
-    """A goal for the week, turned into real free-time blocks by the server's
+    """A goal for a week or a single day, turned into real free-time blocks by the server's
     planner — never booked directly. The response carries the proposed blocks
     for the user to review, adjust, and accept as one unit.
     """
