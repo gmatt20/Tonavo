@@ -121,7 +121,7 @@ private struct TimelineGridlines: View {
             ForEach(Array(hourRange), id: \.self) { hour in
                 HStack(alignment: .top, spacing: 6) {
                     Text(hourLabel(hour))
-                        .font(.system(size: 9, design: .rounded))
+                        .font(.system(size: 9))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: Self.labelWidth, alignment: .trailing)
                     Rectangle()
@@ -161,11 +161,11 @@ private struct TimelineEventBlock: View {
             Rectangle().fill(accentColor).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.summary ?? "Untitled")
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text(event.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
-                    .font(.system(size: 8, design: .rounded))
+                    .font(.system(size: 8))
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, 6)
@@ -186,10 +186,10 @@ private struct TimelineHighlightBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text("Open")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Theme.gold)
             Text(slot.start.formatted(date: .omitted, time: .shortened))
-                .font(.system(size: 8, design: .rounded))
+                .font(.system(size: 8))
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, 6)
@@ -212,11 +212,11 @@ private struct TimelineGhostBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(block.title)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.brand)
                 .lineLimit(1)
             Text(block.start.formatted(date: .omitted, time: .shortened))
-                .font(.system(size: 8, design: .rounded))
+                .font(.system(size: 8))
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, 6)
@@ -237,7 +237,7 @@ private struct AllDayChip: View {
 
     var body: some View {
         Text(event.summary ?? "Untitled")
-            .font(.system(size: 10, weight: .medium, design: .rounded))
+            .font(.system(size: 10, weight: .medium))
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
             .padding(.horizontal, 6)
@@ -399,7 +399,7 @@ struct CalendarWeekTimeline: View {
                 ForEach(days) { day in
                     VStack(spacing: 1) {
                         Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary.opacity(0.5))
                         Text(day.date.formatted(.dateTime.day()))
                             .font(Theme.TypeScale.body.weight(.semibold))
@@ -499,7 +499,7 @@ struct CalendarMonthGrid: View {
             HStack(spacing: 2) {
                 ForEach(weekdaySymbols, id: \.self) { symbol in
                     Text(symbol)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary.opacity(0.4))
                         .frame(maxWidth: .infinity)
                 }
@@ -579,14 +579,14 @@ private struct MonthCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(date.formatted(.dateTime.day()))
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(isToday ? Theme.brand : Theme.textPrimary.opacity(isCurrentMonth ? 0.8 : 0.25))
                 .frame(width: 16, height: 16)
                 .background(isToday ? Theme.gold : Color.clear, in: Circle())
 
             ForEach(events.prefix(maxVisible)) { event in
                 Text(event.summary ?? "Untitled")
-                    .font(.system(size: 8, design: .rounded))
+                    .font(.system(size: 8))
                     .foregroundStyle(Theme.textPrimary.opacity(isCurrentMonth ? 0.75 : 0.3))
                     .lineLimit(1)
                     .padding(.horizontal, 3)
@@ -600,7 +600,7 @@ private struct MonthCell: View {
             }
             if events.count > maxVisible {
                 Text("+\(events.count - maxVisible)")
-                    .font(.system(size: 8, design: .rounded))
+                    .font(.system(size: 8))
                     .foregroundStyle(Theme.textPrimary.opacity(0.35))
             }
         }
@@ -643,7 +643,7 @@ private struct MiniMonth: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(monthStart.formatted(.dateTime.month(.wide)))
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary.opacity(0.7))
 
             LazyVGrid(columns: columns, spacing: 3) {
@@ -688,7 +688,7 @@ private struct DayDot: View {
 
     var body: some View {
         Text(date.formatted(.dateTime.day()))
-            .font(.system(size: 7, design: .rounded))
+            .font(.system(size: 7))
             .foregroundStyle(isToday ? Theme.brand : Theme.textPrimary.opacity(0.55))
             .frame(width: 14, height: 14)
             .background(isToday ? Theme.gold : Color.clear, in: Circle())

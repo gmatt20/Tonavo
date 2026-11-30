@@ -51,10 +51,9 @@ struct EventDetailSheet: View {
 
             if let attendees = event.attendees, !attendees.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("ATTENDEES")
+                    Text("Attendees")
                         .font(Theme.TypeScale.caption.weight(.semibold))
                         .foregroundStyle(Theme.textPrimary.opacity(0.4))
-                        .tracking(0.5)
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(attendees, id: \.email) { attendee in
                             AttendeeRow(attendee: attendee)
@@ -65,10 +64,9 @@ struct EventDetailSheet: View {
 
             if let description = event.description, !description.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("DETAILS")
+                    Text("Details")
                         .font(Theme.TypeScale.caption.weight(.semibold))
                         .foregroundStyle(Theme.textPrimary.opacity(0.4))
-                        .tracking(0.5)
                     Text(description)
                         .font(Theme.TypeScale.caption)
                         .foregroundStyle(Theme.textPrimary.opacity(0.7))
@@ -120,7 +118,7 @@ private struct AttendeeRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(attendee.initial)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.brand)
                 .frame(width: 20, height: 20)
                 .background(Theme.gold, in: Circle())
@@ -129,7 +127,7 @@ private struct AttendeeRow: View {
                 .foregroundStyle(Theme.textPrimary.opacity(0.75))
             if attendee.organizer == true {
                 Text("Organizer")
-                    .font(.system(size: 9, weight: .medium, design: .rounded))
+                    .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Theme.textPrimary.opacity(0.4))
             }
             Spacer(minLength: 0)

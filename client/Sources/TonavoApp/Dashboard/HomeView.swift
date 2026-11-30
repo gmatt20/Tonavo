@@ -68,10 +68,10 @@ struct HomeView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
             Text(headerStatus)
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -108,7 +108,7 @@ struct HomeView: View {
                     textCommand = chip.1
                     isAskFocused = true
                 }
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -139,7 +139,7 @@ struct HomeView: View {
                 .background(Theme.brand, in: RoundedRectangle(cornerRadius: 8))
             TextField("Ask Tonavo to plan, find or move anything…", text: $textCommand)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .focused($isAskFocused)
                 .onSubmit(submitTextCommand)
             Image(systemName: "return")
@@ -148,8 +148,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
+        .surface()
     }
 
     private func submitTextCommand() {
@@ -185,11 +184,10 @@ struct HomeView: View {
     private var scheduleTitle: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(eyebrowLabel)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .tracking(0.8)
             Text("Your schedule")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -197,10 +195,10 @@ struct HomeView: View {
 
     private var eyebrowLabel: String {
         switch appState.calendarViewMode {
-        case .day: Calendar.current.isDateInToday(appState.focusWindowStart) ? "TODAY" : "DAY"
-        case .week: "THIS WEEK"
-        case .month: "THIS MONTH"
-        case .year: "THIS YEAR"
+        case .day: Calendar.current.isDateInToday(appState.focusWindowStart) ? "Today" : "Day"
+        case .week: "This week"
+        case .month: "This month"
+        case .year: "This year"
         }
     }
 
@@ -264,8 +262,7 @@ struct HomeView: View {
                 }
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
+        .surface()
     }
 
     /// A blank day is an invitation, not a dead end.
@@ -370,28 +367,26 @@ struct HomeView: View {
 
     private var upNextCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("UP NEXT")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+            Text("Up next")
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .tracking(0.8)
             if let next = nextEvent {
                 Text(next.summary ?? "Untitled")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 Text(next.start.resolvedDate?.formatted(date: .omitted, time: .shortened) ?? "")
-                    .font(.system(size: 12, design: .rounded))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 Text("Nothing else today")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary.opacity(0.7))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
+        .surface()
     }
 
     private var freeTimeCard: some View {
@@ -400,19 +395,18 @@ struct HomeView: View {
             onSubmitTextCommand("Block two hours of focus time today.")
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("FREE TIME")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                Text("Free time")
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                    .tracking(0.8)
                 Text(gap > 0 ? FreeTimeToday.formatted(gap) : "—")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(gap > 0 ? "Your longest open window today" : "Nothing open left today")
-                    .font(.system(size: 12, design: .rounded))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                 if gap > 0 {
                     Text("Block 2h of focus")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.brand)
                 }
             }
@@ -426,15 +420,14 @@ struct HomeView: View {
 
     private var planCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("PLAN READY")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+            Text("Plan ready")
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .tracking(0.8)
             Text("\(appState.proposedBlocks.count) blocks")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
             Text("Accept or adjust it in the voice panel.")
-                .font(.system(size: 12, design: .rounded))
+                .font(.system(size: 12))
                 .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

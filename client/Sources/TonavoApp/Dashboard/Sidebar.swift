@@ -35,10 +35,9 @@ struct Sidebar: View {
                 .padding(.top, 20)
                 .padding(.bottom, 28)
 
-            Text("WORKSPACE")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+            Text("Workspace")
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .tracking(0.8)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 8)
 
@@ -61,19 +60,19 @@ struct Sidebar: View {
                 HStack(spacing: 6) {
                     Circle().fill(Color.green).frame(width: 6, height: 6)
                     Text("Google Calendar synced")
-                        .font(.system(size: 11, design: .rounded))
+                        .font(.system(size: 11))
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "keyboard")
                         .font(.system(size: 10))
                     Text(voiceShortcut.startInstruction)
-                        .font(.system(size: 11, design: .rounded))
+                        .font(.system(size: 11))
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "command")
                         .font(.system(size: 10))
                     Text("K to ask")
-                        .font(.system(size: 11, design: .rounded))
+                        .font(.system(size: 11))
                 }
             }
             .foregroundStyle(Theme.textSecondary)
@@ -95,7 +94,7 @@ struct Sidebar: View {
                 .frame(width: 44, height: 44)
                 .accessibilityHidden(true)
             Text("Tonavo")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .font(.system(size: 32, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
         }
     }
@@ -116,7 +115,7 @@ private struct SidebarRow: View {
                 Text(label)
                     .font(
                         .system(
-                            size: 13, weight: isSelected ? .semibold : .regular, design: .rounded))
+                            size: 13, weight: isSelected ? .semibold : .regular))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)

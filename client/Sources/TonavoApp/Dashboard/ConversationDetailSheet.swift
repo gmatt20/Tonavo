@@ -30,12 +30,11 @@ struct ConversationDetailSheet: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("CONVERSATION")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                Text("Conversation")
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                    .tracking(0.8)
                 Text(thread.entries.count == 1 ? "1 message" : "\(thread.entries.count) messages")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
             }
             Spacer(minLength: 0)
@@ -93,17 +92,17 @@ private struct ConversationTurnView: View {
 
                     HStack(spacing: 10) {
                         Text(entry.timestamp, style: .time)
-                            .font(.system(size: 10, design: .rounded))
+                            .font(.system(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                         if !entry.undo.isEmpty {
                             Button(entry.undoDirection == .undo ? "Undo" : "Redo") { onUndoToggle(entry.id) }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Theme.brand)
                         }
                         Button("Delete") { onDelete(entry.id) }
                             .buttonStyle(.plain)
-                            .font(.system(size: 10, design: .rounded))
+                            .font(.system(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.leading, 2)

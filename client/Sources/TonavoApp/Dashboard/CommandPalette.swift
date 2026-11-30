@@ -26,23 +26,21 @@ struct CommandPalette: View {
                     .foregroundStyle(Theme.gold)
                 TextField("Ask Tonavo to plan, find, or move anything…", text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 16, design: .rounded))
+                    .font(.system(size: 16))
                     .focused($isFocused)
                     .onSubmit(submit)
                 Button("Cancel", action: onDismiss)
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, design: .rounded))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(16)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border, lineWidth: 1))
+            .surface(radius: Theme.Radius.medium)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("SUGGESTIONS")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                Text("Suggestions")
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                    .tracking(0.8)
                 ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { _, item in
                     Button {
                         // Pre-fill rather than submit: these are starting
@@ -55,7 +53,7 @@ struct CommandPalette: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Theme.gold)
                             Text(item.0)
-                                .font(.system(size: 13, design: .rounded))
+                                .font(.system(size: 13))
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer(minLength: 0)
                         }

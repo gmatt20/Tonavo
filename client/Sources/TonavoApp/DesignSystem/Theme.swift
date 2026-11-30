@@ -12,10 +12,9 @@ enum Theme {
     /// The window's own ground — never a card. See `surface`/`surfaceSecondary`
     /// for anything that should read as sitting on top of this.
     static let background = Color("Background", bundle: .module)
-    /// A card's own fill — the primary flat surface the new layout's cards,
-    /// the ask bar, and list rows sit on.
+    /// A raised surface's fill — the ask bar, popovers, list rows.
     static let surface = Color("Surface", bundle: .module)
-    /// A step further back than `surface` — nested content inside a card
+    /// A step further back than `surface` — nested content inside a surface
     /// (an event block on the schedule timeline, a secondary panel).
     static let surfaceSecondary = Color("SurfaceSecondary", bundle: .module)
 
@@ -26,7 +25,7 @@ enum Theme {
     /// across light and dark rather than drifting with whatever it's over.
     static let textSecondary = Color("TextSecondary", bundle: .module)
 
-    /// Hairline dividers and card borders.
+    /// Hairline dividers and surface borders.
     static let border = Color("Border", bundle: .module)
     /// A soft highlight fill — the active sidebar item, the free-time card,
     /// anything reading as "currently chosen" without being a hard accent.
@@ -38,21 +37,23 @@ enum Theme {
     /// gold (e.g. a second color in a rotation of event accents).
     static let softJade = Color("SoftJade", bundle: .module)
 
-    /// A small, deliberate type scale instead of one-off `.system(size:)`
-    /// calls scattered through each view. Each case wraps a system text
-    /// style, so it still tracks the user's Dynamic Type setting — the
-    /// brand's rounded design just rides along on top of it.
+    /// The type scale. Every case wraps a system text style, so it tracks
+    /// the user's Dynamic Type setting. The default SF design is deliberate:
+    /// quiet, neutral type lets the content and the one accent do the talking.
     enum TypeScale {
-        /// The one confident statement per screen — the wordmark, nothing else.
-        static let display = Font.system(.largeTitle, design: .rounded, weight: .semibold)
-        /// The quiet line right under a display statement — a tagline, not a label.
-        static let subtitle = Font.system(.title3, design: .rounded)
+        /// The one confident statement per screen — a view's own title.
+        static let display = Font.title.weight(.semibold)
+        /// The quiet line right under a display statement.
+        static let subtitle = Font.title3
         /// Section headers.
-        static let title = Font.system(.headline, design: .rounded)
+        static let title = Font.headline
         /// Everything read as regular content — transcripts, toggle labels.
-        static let body = Font.system(.subheadline, design: .rounded)
+        static let body = Font.subheadline
         /// Secondary detail — summaries, timestamps, status lines.
-        static let caption = Font.system(.caption, design: .rounded)
+        static let caption = Font.caption
+        /// Small section labels (see `SectionLabel`) — sentence case, never
+        /// shouted in capitals.
+        static let label = Font.caption.weight(.medium)
     }
 
     /// A small spacing scale so padding and gaps stay deliberate rather than
@@ -62,7 +63,17 @@ enum Theme {
         static let margin: CGFloat = 32
         /// Gap between major sections (header, settings, history).
         static let section: CGFloat = 30
-        /// Internal padding inside a card.
+        /// Internal padding inside a surface.
         static let cardPadding: CGFloat = 16
+    }
+
+    /// Corner radii, from controls up to whole panels.
+    enum Radius {
+        /// Event blocks, chips, small controls.
+        static let small: CGFloat = 6
+        /// Rows, buttons, inputs.
+        static let medium: CGFloat = 10
+        /// Panels and popovers.
+        static let large: CGFloat = 14
     }
 }

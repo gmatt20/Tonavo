@@ -73,7 +73,7 @@ struct OverlayView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     // Generous, because this is where a full reply lands and
                     // the window grows to fit it — clipping it here is what
@@ -83,7 +83,7 @@ struct OverlayView: View {
 
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 12, design: .rounded))
+                        .font(.system(size: 12))
                         .foregroundStyle(Theme.textPrimary.opacity(0.55))
                         .transition(.opacity)
                 }
@@ -119,12 +119,11 @@ struct OverlayView: View {
     private var transcriptCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("YOU SAID")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                Text("You said")
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary.opacity(0.45))
-                    .tracking(0.8)
                 Text(model.transcript)
-                    .font(.system(size: 13, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.textPrimary.opacity(0.85))
                     .lineLimit(1...4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +135,7 @@ struct OverlayView: View {
 
             if model.state == .listening {
                 Text("Microphone active")
-                    .font(.system(size: 10, design: .rounded))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.textPrimary.opacity(0.45))
             }
         }
@@ -160,10 +159,10 @@ struct OverlayView: View {
                             // same day, repeating the date on each row is
                             // the only thing that isn't telling you anything.
                             Text(slotTimeRange(slot))
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                             Text(slotDay(slot))
-                                .font(.system(size: 11, design: .rounded))
+                                .font(.system(size: 11))
                                 .foregroundStyle(Theme.textPrimary.opacity(0.6))
                         }
                         Spacer(minLength: 0)
@@ -182,7 +181,7 @@ struct OverlayView: View {
             }
 
             Text("Or just say which one.")
-                .font(.system(size: 10, design: .rounded))
+                .font(.system(size: 10))
                 .foregroundStyle(Theme.textPrimary.opacity(0.45))
         }
         .transition(.opacity)
@@ -228,7 +227,7 @@ struct OverlayView: View {
     /// it just says they're ready and that voice can still adjust them.
     private var planHint: some View {
         Text("\(model.proposedBlocks.count) blocks ready for your week — adjust by voice, or accept.")
-            .font(.system(size: 11, design: .rounded))
+            .font(.system(size: 11))
             .foregroundStyle(Theme.textPrimary.opacity(0.6))
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -316,7 +315,7 @@ private struct OverlayActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(prominent ? Theme.brand : Theme.textPrimary.opacity(0.85))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)

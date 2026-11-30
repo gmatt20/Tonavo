@@ -39,12 +39,11 @@ struct SettingsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("SETTINGS")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+            Text("Settings")
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .tracking(0.8)
             Text("Make Tonavo yours.")
-                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
         }
     }
@@ -74,8 +73,7 @@ struct SettingsView: View {
                 }
             }
             .padding(Theme.Spacing.cardPadding)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
+            .surface()
         }
     }
 
@@ -114,8 +112,7 @@ struct SettingsView: View {
             TimeZonePreferencesView(appState: appState)
                 .padding(Theme.Spacing.cardPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
+                .surface()
         }
     }
 
@@ -138,8 +135,7 @@ struct SettingsView: View {
             .toggleStyle(.switch)
             .padding(Theme.Spacing.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
+            .surface()
         }
     }
 
@@ -151,7 +147,6 @@ struct SettingsView: View {
             Text(title)
                 .font(Theme.TypeScale.caption.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .tracking(0.5)
         }
     }
 }

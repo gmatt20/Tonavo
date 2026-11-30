@@ -117,12 +117,11 @@ struct JournalView: View {
     private var header: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("JOURNAL")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                Text("Journal")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                    .tracking(0.8)
                 Text("Everything you've said and done")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
             }
             Spacer(minLength: 0)
@@ -156,10 +155,9 @@ struct JournalView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     ForEach(changeGroups, id: \.label) { group in
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(group.label.uppercased())
+                            Text(group.label)
                                 .font(Theme.TypeScale.caption.weight(.semibold))
                                 .foregroundStyle(Theme.textSecondary)
-                                .tracking(0.5)
                             LazyVStack(spacing: 10) {
                                 ForEach(group.entries) { entry in
                                     HistoryRow(entry: entry, onUndoToggle: onUndoToggle, onDelete: onDeleteHistoryEntry)
@@ -221,7 +219,7 @@ private struct ConversationThreadRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(thread.preview)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
@@ -229,22 +227,21 @@ private struct ConversationThreadRow: View {
                     Text("·").foregroundStyle(Theme.textSecondary.opacity(0.5))
                     Text(kind.label)
                 }
-                .font(.system(size: 11, design: .rounded))
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
             }
 
             Spacer(minLength: 0)
 
             Text(thread.mostRecent.timestamp, style: .relative)
-                .font(.system(size: 11, design: .rounded))
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border, lineWidth: 1))
+        .surface(radius: Theme.Radius.medium)
     }
 }
 
@@ -271,15 +268,14 @@ private struct HistoryRow: View {
                 )
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(kindLabel.uppercased())
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                Text(kindLabel)
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(entry.isError ? Color.red : Theme.textSecondary)
-                    .tracking(0.4)
                 Text(entry.summary)
                     .font(Theme.TypeScale.body)
                     .foregroundStyle(entry.isError ? Color.red.opacity(0.9) : Theme.textPrimary)
                 Text("“\(entry.transcript)”")
-                    .font(.system(size: 11, design: .rounded))
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
@@ -308,14 +304,13 @@ private struct HistoryRow: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .font(.system(size: 11, weight: .medium))
                 }
             }
         }
         .padding(Theme.Spacing.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border, lineWidth: 1))
+        .surface()
         .accessibilityElement(children: .combine)
     }
 }
