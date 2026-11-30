@@ -33,6 +33,9 @@ final class AppState: ObservableObject {
     }
 
     @Published var isSignedIn = false
+    /// Which of Tonavo's Google permissions are granted — nil until the server
+    /// has been asked, so nothing is claimed before it is known.
+    @Published var googlePermissions: GooglePermissionsStatus?
     @Published var history: [HistoryEntry] = []
 
     /// The date range the Dashboard's calendar preview is currently showing
@@ -125,6 +128,7 @@ final class AppState: ObservableObject {
     /// must disappear immediately, including cached calendar and history.
     func clearAccountData() {
         isSignedIn = false
+        googlePermissions = nil
         history = []
         previewEvents = []
         todayEvents = []

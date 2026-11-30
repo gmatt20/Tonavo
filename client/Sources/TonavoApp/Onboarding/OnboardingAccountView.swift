@@ -2,6 +2,8 @@ import SwiftUI
 
 struct OnboardingAccountView: View {
     @ObservedObject var connection: CalendarConnectionModel
+    /// Permissions Google didn't grant, so a failed connection can say which.
+    var missingPermissions: [GooglePermission] = []
     var onBack: () -> Void
     var onContinue: () -> Void
 
@@ -26,7 +28,7 @@ struct OnboardingAccountView: View {
                 Text("Choose the Google account you use for your calendar.")
                     .foregroundStyle(.secondary)
             case .failed:
-                Text("We couldn’t verify calendar access. Check your connection or reconnect with Google.")
+                Text(failureMessage)
                     .foregroundStyle(.secondary)
                 Button("Check again", action: refresh)
                     .buttonStyle(.glass)
@@ -52,6 +54,15 @@ struct OnboardingAccountView: View {
             }
         }
         .task { await connection.refresh() }
+    }
+
+    /// Names the permission that was turned off, when that is the reason.
+    private var failureMessage: String {
+        guard !missingPermissions.isEmpty else {
+            return "We couldn’t verify calendar access. Check your connection or reconnect with Google."
+        }
+        let needed = missingPermissions.map { "“\($0.title)”" }.formatted(.list(type: .and))
+        return "Google didn’t give Tonavo everything it needs. Reconnect and keep \(needed) ticked."
     }
 
     private func refresh() {

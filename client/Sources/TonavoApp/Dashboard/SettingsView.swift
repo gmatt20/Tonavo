@@ -11,6 +11,8 @@ struct SettingsView: View {
     /// selected under content that no longer makes sense to show.
     var onDismiss: () -> Void
     var accountActions: AccountSettingsActions
+    /// Runs Google sign-in again — the way to grant a permission left off the first time.
+    var onReconnectGoogle: () -> Void
 
     @State private var isAccountActionRunning = false
     @State private var inputDevices: [AudioInputDevice] = []
@@ -23,6 +25,7 @@ struct SettingsView: View {
                 timeZoneSection
                 speakRepliesSection
                 ShortcutPreferencesView(appState: appState)
+                GooglePermissionsSection(status: appState.googlePermissions, onReconnect: onReconnectGoogle)
                 Rectangle().fill(Theme.border).frame(height: 1)
                 AccountSettingsSection(
                     isSignedIn: appState.isSignedIn, actions: accountActions,
@@ -152,5 +155,5 @@ struct SettingsView: View {
 }
 
 #Preview {
-    SettingsView(appState: AppState(), onDismiss: {}, accountActions: .preview)
+    SettingsView(appState: AppState(), onDismiss: {}, accountActions: .preview, onReconnectGoogle: {})
 }

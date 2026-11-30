@@ -48,6 +48,9 @@ struct DashboardView: View {
                     )
                     VStack(spacing: 0) {
                         if section == .home { calendarToolbar }
+                        if let summary = appState.googlePermissions?.summary {
+                            PermissionBanner(summary: summary, onReconnect: onSignIn)
+                        }
                         content
                     }
                 }
@@ -80,7 +83,10 @@ struct DashboardView: View {
                 onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
             )
         case .settings:
-            SettingsView(appState: appState, onDismiss: { section = .home }, accountActions: accountActions)
+            SettingsView(
+                appState: appState, onDismiss: { section = .home }, accountActions: accountActions,
+                onReconnectGoogle: onSignIn
+            )
         }
     }
 

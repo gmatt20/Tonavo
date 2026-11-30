@@ -138,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await refreshSignInStatus()
             onboarding.prepareForLaunch(isSignedIn: appState.isSignedIn)
             isRestoringSession = false
+            if appState.isSignedIn { await refreshPermissions() }
             showPrimaryWindow()
             refreshTodaysPreview()
             refreshTodayStrip()
@@ -148,6 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         permissions.refresh()
         hotkey.start()
+        // Back from fixing permissions in the browser or Google Account page.
+        if appState.googlePermissions?.needsAttention == true { Task { await refreshPermissions() } }
     }
 
     /// The browser returns here (`tonavo://auth-callback`) after Google sign-in.
@@ -246,12 +249,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let googleRefreshToken {
             try await AuthAPI.storeGoogleRefreshToken(googleRefreshToken, accessToken: accessToken)
         }
+        await refreshPermissions()
         refreshTodaysPreview()
         refreshTodayStrip()
         refreshHistory()
     }
 
+    /// Asks the server which Google permissions the user actually granted, so a
+    /// permission unticked on Google's consent screen is named instead of
+    /// surfacing later as a generic failure.
+    private func refreshPermissions() async {
+        let generation = accountGeneration
+        guard let token = await googleSignIn.currentAccessTokenIfSignedIn(),
+            let dto = try? await PermissionsAPI.fetch(accessToken: token),
+            accountGeneration == generation
+        else { return }
+        appState.googlePermissions = GooglePermissionsStatus(dto)
+    }
+
     private func verifyCalendarConnection() async throws -> Bool {
+        await refreshPermissions()
         let generation = accountGeneration
         guard let token = await googleSignIn.currentAccessTokenIfSignedIn() else { return false }
         guard accountGeneration == generation, !isChangingAccount else { throw CancellationError() }

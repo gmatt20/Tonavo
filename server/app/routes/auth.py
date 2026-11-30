@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.auth.dependencies import current_user
 from app.auth.google_tokens import save_refresh_token
+from app.auth.permissions import permission_status
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -20,6 +21,13 @@ class GoogleTokenPayload(BaseModel):
 async def store_google_token(payload: GoogleTokenPayload, user: dict = Depends(current_user)) -> dict:
     await save_refresh_token(user["id"], payload.refresh_token)
     return {"status": "ok"}
+
+
+@router.get("/permissions")
+async def google_permissions(user: dict = Depends(current_user)) -> dict:
+    """Which Google permissions the user granted — so the app can name what is
+    missing when someone unticks one on Google's consent screen."""
+    return await permission_status(user["id"])
 
 
 @router.delete("/account")

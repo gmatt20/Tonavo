@@ -29,7 +29,7 @@ struct MainAppView: View {
                 OnboardingWelcomeView(shortcut: appState.voiceShortcut, onContinue: onboarding.finishWelcome)
                     .safeAreaPadding(.top, 24)
             case .googleAccount:
-                OnboardingAccountView(connection: connection, onBack: onboarding.showWelcome, onContinue: continueAccount)
+                OnboardingAccountView(connection: connection, missingPermissions: appState.googlePermissions?.missing ?? [], onBack: onboarding.showWelcome, onContinue: continueAccount)
                     .safeAreaPadding(.top, 24)
             case .timeZone:
                 OnboardingTimeZoneView(appState: appState, onBack: onboarding.showAccount, onContinue: onboarding.finishTimeZone)

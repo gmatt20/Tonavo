@@ -17,6 +17,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "cryptography>=43.0",
     "python-dateutil>=2.9",
+    "requests>=2.31",
 ]
 
 [dependency-groups]
