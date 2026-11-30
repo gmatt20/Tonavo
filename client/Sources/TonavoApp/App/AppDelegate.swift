@@ -130,7 +130,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return false }
             return self.overlay.model.state == .working || self.overlay.model.isSpeaking
         }
-        hotkey.onDismiss = { [weak self] in self?.dismissOverlay() }
         hotkey.onCancelAndRestart = { [weak self] in
             Task { @MainActor in self?.cancelAndListenAgain() }
         }

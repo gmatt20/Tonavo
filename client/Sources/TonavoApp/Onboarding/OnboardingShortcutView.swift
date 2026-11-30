@@ -11,9 +11,7 @@ struct OnboardingShortcutView: View {
             detail: "Click the shortcut field, then press your own key combination. Or keep double-press Right Option. You can change it later in Settings.", onBack: onBack
         ) {
             ShortcutPreferencesView(appState: appState)
-            Text(appState.voiceShortcut.requiresDoublePress
-                ? "When a reply is showing, press once to speak again or twice to close the widget."
-                : "Press your shortcut to speak again. Use the widget’s close button to dismiss it.")
+            Text("When a reply is showing, press your shortcut once to speak again. Press Esc to close the widget.")
                 .font(Theme.TypeScale.body)
                 .foregroundStyle(.secondary)
             Button("Continue", action: onContinue)
