@@ -6,7 +6,6 @@ struct ShortcutPreferencesView: View {
     @ObservedObject var appState: AppState
     @State private var monitor: Any?
     @State private var pendingModifier: VoiceShortcut?
-    @State private var pendingCombination: ShortcutCombination?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -20,8 +19,13 @@ struct ShortcutPreferencesView: View {
             Text(appState.voiceShortcut.startInstruction + ". Press it again to stop and send.")
                 .font(Theme.TypeScale.body)
                 .foregroundStyle(.secondary)
+            if appState.isRecordingShortcut {
+                Text("Hold ⌘, ⌃ or ⌥ and press another key, or tap Right Option or Right Control.")
+                    .font(Theme.TypeScale.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let error = appState.shortcutError {
-                Text(error).font(Theme.TypeScale.body).foregroundStyle(.secondary)
+                Text(error).font(Theme.TypeScale.body).foregroundStyle(.red)
             }
             if appState.isRecordingShortcut {
                 Button("Cancel recording", action: stopRecording)
@@ -52,17 +56,16 @@ struct ShortcutPreferencesView: View {
         if event.type == .keyDown {
             if event.keyCode == 53 { stopRecording(); return true }
             guard !event.isARepeat else { return true }
-            do { pendingCombination = try ShortcutCombination(event: event) }
-            catch {
+            // Saved on key-down: macOS does not reliably deliver the key-up
+            // while Command is held, so waiting for it silently set nothing.
+            do {
+                try appState.setShortcut(.combination(try ShortcutCombination(event: event)))
+                stopRecording()
+            } catch {
                 pendingModifier = nil
                 appState.shortcutError = error.localizedDescription
             }
-        } else if event.type == .keyUp {
-            if let pendingCombination, event.keyCode == pendingCombination.keyCode {
-                do { try appState.setShortcut(.combination(pendingCombination)); stopRecording() }
-                catch { appState.shortcutError = error.localizedDescription }
-            }
-        } else if pendingCombination == nil {
+        } else if event.type == .flagsChanged {
             for shortcut in [VoiceShortcut.rightOption, .rightControl] where shortcut.isPress(keyCode: event.keyCode, flags: event.modifierFlags.rawValue) {
                 pendingModifier = shortcut
             }
@@ -81,7 +84,6 @@ struct ShortcutPreferencesView: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         pendingModifier = nil
-        pendingCombination = nil
         appState.isRecordingShortcut = false
     }
 

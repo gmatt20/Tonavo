@@ -53,6 +53,12 @@ struct OnboardingFirstConversationView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!conversation.canComplete)
+            if !conversation.canComplete {
+                Button("Skip for now", action: onContinue)
+                    .buttonStyle(.plain)
+                    .font(Theme.TypeScale.body)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
