@@ -13,16 +13,20 @@ struct TodaySummaryTests {
             end: .init(dateTime: formatter.string(from: start.addingTimeInterval(3600)), date: nil))
     }
 
-    @Test func emptyDayStillReportsRoomLeft() {
+    @Test func anEmptyDayIsSaidPlainlyAndStillShowsRoom() {
         let line = TodaySummary.line(for: [], now: now)
-        #expect(line.hasPrefix("0 events"))
-        #expect(line.contains("free"))
-        #expect(!line.contains("next:"))
+        #expect(line.hasPrefix("Nothing scheduled today."))
+        #expect(line.contains("Longest open stretch"))
+        #expect(!line.contains("Next up"))
     }
 
-    @Test func busyDayNamesTheNextEvent() {
+    @Test func aBusyDayCountsThingsAndNamesTheNextOne() {
         let line = TodaySummary.line(for: [event("Lunch", hour: 12), event("Standup", hour: 10)], now: now)
-        #expect(line.hasPrefix("2 events"))
-        #expect(line.hasSuffix("next: Standup"))
+        #expect(line.hasPrefix("2 things today."))
+        #expect(line.contains("Next up: Standup"))
+    }
+
+    @Test func oneEventIsSingular() {
+        #expect(TodaySummary.line(for: [event("Standup", hour: 10)], now: now).hasPrefix("1 thing today."))
     }
 }
