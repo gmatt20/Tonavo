@@ -64,7 +64,7 @@ struct OverlayView: View {
                 footerActions
             }
             if showsInput {
-                if model.state == .compose && model.draft.isEmpty { suggestionGrid }
+                if model.state == .compose && model.draft.isEmpty && !model.hasConversationContext { suggestionGrid }
                 inputRow
             }
         }
@@ -336,7 +336,7 @@ struct OverlayView: View {
     private var title: String {
         switch model.state {
         case .idle: model.shortcut.startInstruction
-        case .compose: "What can I do for you?"
+        case .compose: overlayComposeCopy(hasContext: model.hasConversationContext, shortcutTitle: model.shortcut.title).title
         case .connecting: "Connecting…"
         case .listening: "Listening"
         case .working: model.workingStatus
@@ -348,10 +348,19 @@ struct OverlayView: View {
     private var subtitle: String? {
         switch model.state {
         case .listening: "Speak naturally. I'm here."
-        case .compose: "Type below, or \(model.shortcut.startInstruction.lowercased())."
+        case .compose: overlayComposeCopy(hasContext: model.hasConversationContext, shortcutTitle: model.shortcut.title).subtitle
         default: nil
         }
     }
+}
+
+/// The wording for the compose state. With earlier turns still held it is a
+/// pause — the mic is off but the conversation is kept — and says how to
+/// carry on or end it; without them it is a fresh start.
+func overlayComposeCopy(hasContext: Bool, shortcutTitle: String) -> (title: String, subtitle: String) {
+    hasContext
+        ? ("Paused", "Still remembering this conversation. Press \(shortcutTitle) to speak, or Esc to end it.")
+        : ("What can I do for you?", "Type below, or press \(shortcutTitle) to talk.")
 }
 
 /// Whether the "you said" card should stay up. Kept at file scope, separate

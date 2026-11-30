@@ -5,6 +5,9 @@ final class OverlayModel: ObservableObject {
     @Published var shortcut: VoiceShortcut = .rightOption
     @Published var state: OverlayState = .idle
     @Published var transcript: String = ""
+    /// Whether Tonavo is still holding earlier turns of this conversation —
+    /// what makes the compose state read as "Paused" rather than a fresh start.
+    @Published var hasConversationContext = false
     /// What the user has typed into the pop-up and not yet sent.
     @Published var draft: String = ""
     /// Changes whenever the pop-up should take keyboard focus, even if its state didn't change.

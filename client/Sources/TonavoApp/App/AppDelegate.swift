@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotkey.isShowingResult = { [weak self] in
             switch self?.overlay.model.state {
-            case .result, .error: true
+            case .result, .error, .compose: true
             default: false
             }
         }
@@ -490,6 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelInFlightWork()
         hotkey.resetRecording()
         overlay.model.transcript = ""
+        overlay.model.hasConversationContext = !conversation.turns.isEmpty
         overlay.model.state = .compose
     }
 
@@ -499,7 +500,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard appState.isSignedIn else { return showPrimaryWindow() }
         switch overlay.model.state {
         case .connecting, .listening, .working: return
-        default: overlay.showCompose()
+        default:
+            overlay.model.hasConversationContext = !conversation.turns.isEmpty
+            overlay.showCompose()
         }
     }
 
@@ -1033,6 +1036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// never leaves any of it running invisibly in the background.
     private func dismissOverlay() {
         conversation.reset()
+        overlay.model.hasConversationContext = false
         cancelInFlightWork()
         overlay.hide()
         overlay.model.state = .idle

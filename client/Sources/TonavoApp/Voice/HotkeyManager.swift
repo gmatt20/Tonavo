@@ -3,7 +3,8 @@ import AppKit
 /// Global push-to-talk gesture on the voice shortcut:
 /// - idle: double-press to open and start listening.
 /// - listening: a single press stops and sends what was said.
-/// - thinking, speaking, or a finished result showing: a single press acts
+/// - paused (the mic off with the pop-up open), thinking, speaking, or a
+///   finished result showing: a single press acts
 ///   at once — it interrupts Tonavo (cutting off its work or its voice, like
 ///   barging in on a phone call) and starts listening again.
 /// - closing the pop-up is Esc's job (see `PopupKeys`), not the shortcut's.
