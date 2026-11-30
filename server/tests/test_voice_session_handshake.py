@@ -9,7 +9,7 @@ from googleapiclient.errors import HttpError
 from datetime import timedelta
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
-from app.calendar.planner import PlannedBlock
+from app.calendar.planner import PlannedBlock, PlanResult, UnplacedGoal
 from app.main import (
     _apply_validated,
     _authenticate,
@@ -127,9 +127,9 @@ async def test_apply_validated_omits_candidate_slots_when_nothing_is_free():
     assert "candidate_slots" not in results[0]
 
 
-@patch("app.main.plan_week")
+@patch("app.main.plan_goals")
 async def test_apply_validated_proposes_blocks_for_a_plan(mock_plan):
-    mock_plan.return_value = [PlannedBlock("Gym", NOW, LATER)]
+    mock_plan.return_value = PlanResult(blocks=[PlannedBlock("Gym", NOW, LATER)], unplaced=[])
     action = PlanWeek(
         confidence=0.9,
         window_start=NOW,
@@ -143,6 +143,48 @@ async def test_apply_validated_proposes_blocks_for_a_plan(mock_plan):
     assert results[0]["proposed_blocks"] == [
         {"title": "Gym", "start": NOW.isoformat(), "end": LATER.isoformat()}
     ]
+    assert "unplaced" not in results[0]
+
+
+@patch("app.main.plan_goals")
+async def test_apply_validated_reports_goals_that_did_not_fit(mock_plan):
+    mock_plan.return_value = PlanResult(
+        blocks=[PlannedBlock("Gym", NOW, LATER)],
+        unplaced=[UnplacedGoal(title="Guitar", requested=1, placed=0, duration_minutes=30, time_of_day="evening")],
+    )
+    action = PlanWeek(
+        confidence=0.9, window_start=NOW, window_end=LATER,
+        goals=[PlanGoal(title="Gym"), PlanGoal(title="Guitar", duration_minutes=30, time_of_day="evening")],
+    )
+    validated = [ValidatedAction(action=action, status=ValidationStatus.OK)]
+
+    results = await _apply_validated(calendar=None, validated=validated, events=[])
+
+    assert results[0]["unplaced"] == [
+        {"title": "Guitar", "requested": 1, "placed": 0, "duration_minutes": 30, "time_of_day": "evening"}
+    ]
+
+
+def test_final_reply_says_what_a_partial_plan_left_out():
+    results = [{
+        "status": "ok",
+        "proposed_blocks": [{"title": "Gym"}],
+        "unplaced": [{"title": "Guitar", "requested": 1, "placed": 0, "duration_minutes": 30, "time_of_day": "any"}],
+    }]
+    reply = _final_reply("Here's a plan around your meetings.", results)
+    assert reply.startswith("Here's a plan around your meetings.")
+    assert "I couldn't fit Guitar for 30 minutes." in reply
+
+
+def test_final_reply_drops_the_here_is_your_plan_line_when_nothing_fit():
+    results = [{
+        "status": "ok",
+        "proposed_blocks": [],
+        "unplaced": [{"title": "Gym", "requested": 1, "placed": 0, "duration_minutes": 60, "time_of_day": "any"}],
+    }]
+    reply = _final_reply("Here's your day, take a look.", results)
+    assert "Here's your day" not in reply
+    assert reply.startswith("I couldn't fit Gym for an hour.")
 
 
 def test_final_reply_trusts_the_model_when_nothing_failed():

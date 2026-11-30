@@ -14,7 +14,8 @@ from app.calendar.brief import morning_fix
 from app.calendar.context import fetch_calendar_context
 from app.calendar.free_time import find_alternative_slots, find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount, google_error_detail
-from app.calendar.planner import BlockGoal, plan_week
+from app.calendar.plan_report import describe_unplaced, unplaced_from_results
+from app.calendar.planner import BlockGoal, plan_goals
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
@@ -104,7 +105,7 @@ async def _apply_validated(
             if slots:
                 result["candidate_slots"] = _slot_payload(slots)
         elif v.status == ValidationStatus.OK and isinstance(v.action, PlanWeek):
-            result["proposed_blocks"] = _planned_blocks(v.action, events)
+            result.update(_plan_payload(v.action, events))
         elif v.status == ValidationStatus.NEEDS_CONFIRMATION:
             slots = _alternatives_for(v.action, events)
             if slots:
@@ -139,9 +140,10 @@ def _alternatives_for(action: Action, events: list[dict]) -> list[dict]:
     )
 
 
-def _planned_blocks(action: PlanWeek, events: list[dict]) -> list[dict]:
+def _plan_payload(action: PlanWeek, events: list[dict]) -> dict:
     """Turn a planning goal into concrete, conflict-free blocks — the "see it
-    before it happens" half of a plan. Nothing is written here."""
+    before it happens" half of a plan — plus anything that did not fit.
+    Nothing is written here."""
     goals = [
         BlockGoal(
             title=goal.title,
@@ -153,7 +155,7 @@ def _planned_blocks(action: PlanWeek, events: list[dict]) -> list[dict]:
         for goal in action.goals
     ]
     keep_free = [(window.start, window.end) for window in action.keep_free]
-    blocks = plan_week(
+    plan = plan_goals(
         action.window_start,
         action.window_end,
         goals,
@@ -161,10 +163,24 @@ def _planned_blocks(action: PlanWeek, events: list[dict]) -> list[dict]:
         now=datetime.now(timezone.utc),
         keep_free=keep_free,
     )
-    return [
-        {"title": block.title, "start": block.start.isoformat(), "end": block.end.isoformat()}
-        for block in blocks
-    ]
+    payload: dict = {
+        "proposed_blocks": [
+            {"title": block.title, "start": block.start.isoformat(), "end": block.end.isoformat()}
+            for block in plan.blocks
+        ]
+    }
+    if plan.unplaced:
+        payload["unplaced"] = [
+            {
+                "title": goal.title,
+                "requested": goal.requested,
+                "placed": goal.placed,
+                "duration_minutes": goal.duration_minutes,
+                "time_of_day": goal.time_of_day,
+            }
+            for goal in plan.unplaced
+        ]
+    return payload
 
 
 def _planning_status(plans: list[PlanWeek]) -> str:
@@ -196,6 +212,13 @@ def _final_reply(model_reply: str, results: list[dict]) -> str:
     ]
     if pending_reasons:
         return " ".join(dict.fromkeys(pending_reasons))
+
+    # The model wrote "here's your plan" before the planner looked at the
+    # calendar. If nothing fit at all that is simply false; if some did, say
+    # what was left out.
+    if note := describe_unplaced(unplaced_from_results(results)):
+        placed_any = any(r.get("proposed_blocks") for r in results)
+        return f"{model_reply} {note}" if placed_any else note
 
     return model_reply
 

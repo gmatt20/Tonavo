@@ -253,3 +253,53 @@ def test_blocks_start_on_the_quarter_hour():
     blocks = _plan_one_day([BlockGoal("Gym", duration_minutes=45), BlockGoal("Read", duration_minutes=20)])
 
     assert all(block.start.minute % 15 == 0 for block in blocks)
+
+
+# --- Saying what did not fit ---------------------------------------------------
+
+from app.calendar.planner import UnplacedGoal, plan_goals  # noqa: E402
+
+
+def test_a_goal_that_fits_everywhere_reports_nothing_unplaced():
+    result = plan_goals(DAY[0], DAY[1], [BlockGoal("Gym", duration_minutes=60)], events=[], now=NOW)
+
+    assert len(result.blocks) == 1
+    assert result.unplaced == []
+
+
+def test_a_goal_that_cannot_fit_is_reported_with_how_far_it_got():
+    # A packed day: the only openings are far shorter than the 3 hours asked for.
+    events = [_event("all-day-work", "Work", _at(TUE, 8), _at(TUE, 21))]
+    result = plan_goals(DAY[0], DAY[1], [BlockGoal("Project", duration_minutes=180)], events=events, now=NOW)
+
+    assert result.blocks == []
+    assert result.unplaced == [UnplacedGoal("Project", 1, 0, 180, "any")]
+
+
+def test_a_partly_placed_goal_says_how_many_landed():
+    # Two weekdays blocked, three free: asking for 4 places 3.
+    events = [_event(f"m{day}", "Meeting", _at(day, 8), _at(day, 21)) for day in (MON, TUE)]
+    result = plan_goals(
+        WEEK_START, WEEK_END,
+        [BlockGoal("Gym", count=6, duration_minutes=60, preferred_days=("MO", "TU", "WE", "TH", "FR"))],
+        events=events, now=NOW,
+    )
+
+    assert len(result.blocks) == 3
+    assert result.unplaced == [UnplacedGoal("Gym", 6, 3, 60, "any")]
+    assert result.unplaced[0].missing == 3
+
+
+def test_only_the_goal_that_did_not_fit_is_reported():
+    events = [_event("evening", "Dinner out", _at(TUE, 17), _at(TUE, 21))]
+    result = plan_goals(
+        DAY[0], DAY[1],
+        [
+            BlockGoal("Gym", duration_minutes=60, time_of_day="morning"),
+            BlockGoal("Guitar", duration_minutes=30, time_of_day="evening"),
+        ],
+        events=events, now=NOW,
+    )
+
+    assert [block.title for block in result.blocks] == ["Gym"]
+    assert [goal.title for goal in result.unplaced] == ["Guitar"]

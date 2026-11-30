@@ -78,6 +78,28 @@ class PlannedBlock:
     end: datetime
 
 
+@dataclass(frozen=True)
+class UnplacedGoal:
+    """A goal the planner could not fully place, and how far it got."""
+
+    title: str
+    requested: int
+    placed: int
+    duration_minutes: int
+    time_of_day: str
+
+    @property
+    def missing(self) -> int:
+        return self.requested - self.placed
+
+
+@dataclass(frozen=True)
+class PlanResult:
+    blocks: list[PlannedBlock]
+    #: Goals that did not fully fit, in the order they were asked for.
+    unplaced: list[UnplacedGoal]
+
+
 def plan_week(
     window_start: datetime,
     window_end: datetime,
@@ -88,19 +110,37 @@ def plan_week(
     keep_free: list[tuple[datetime, datetime]] | None = None,
     buffer_minutes: int = BUFFER_MINUTES,
 ) -> list[PlannedBlock]:
+    """The proposed blocks alone — see `plan_goals` for what did not fit."""
+    return plan_goals(
+        window_start, window_end, goals, events=events, now=now, keep_free=keep_free, buffer_minutes=buffer_minutes
+    ).blocks
+
+
+def plan_goals(
+    window_start: datetime,
+    window_end: datetime,
+    goals: list[BlockGoal],
+    *,
+    events: list[dict],
+    now: datetime,
+    keep_free: list[tuple[datetime, datetime]] | None = None,
+    buffer_minutes: int = BUFFER_MINUTES,
+) -> PlanResult:
     """Place every goal's occurrences into real free time across the window.
 
     Each occurrence goes on its own day when possible — "gym three times"
     becomes three separate days, not three blocks stacked on Monday — and
     only inside the goal's time-of-day range. A goal that can't fit all its
-    occurrences places as many as it can; the caller compares against the
-    request to say so.
+    occurrences places as many as it can, and is reported as unplaced so the
+    reply can say what was left out instead of implying everything landed.
 
-    Returns the proposed blocks sorted by start time.
+    Returns the proposed blocks sorted by start time, and the goals that did
+    not fully fit.
     """
     busy = _busy_intervals(events, keep_free or ())
     placed: list[tuple[datetime, datetime]] = []
     proposed: list[PlannedBlock] = []
+    unplaced: list[UnplacedGoal] = []
     buffer = timedelta(minutes=buffer_minutes)
 
     for goal, anchor_minutes in zip(goals, _anchors(goals)):
@@ -118,9 +158,19 @@ def plan_week(
             placed.append(slot)
             proposed.append(PlannedBlock(title=goal.title, start=slot[0], end=slot[1]))
             remaining -= 1
+        if remaining > 0:
+            unplaced.append(
+                UnplacedGoal(
+                    title=goal.title,
+                    requested=goal.count,
+                    placed=goal.count - remaining,
+                    duration_minutes=goal.duration_minutes,
+                    time_of_day=goal.time_of_day,
+                )
+            )
 
     proposed.sort(key=lambda block: block.start)
-    return proposed
+    return PlanResult(blocks=proposed, unplaced=unplaced)
 
 
 def _candidate_days(
