@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -12,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appState = AppState()
     private let calendarStore = CalendarEventStore()
     private var calendarData: CalendarDataController!
+    private var voiceActivityObserver: AnyCancellable?
     private var mainWindow: MainWindowController!
     private let onboarding = OnboardingProgress()
     private let permissions = PermissionsModel(services: .live)
@@ -84,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.setCalendarView(mode: self.appState.calendarViewMode, anchor: date)
             },
             onCalendarOpenDay: { [weak self] date in self?.setCalendarView(mode: .day, anchor: date) },
-            onAskRequested: { [weak self] in self?.showCompose() }
+            onAskRequested: { [weak self] in self?.showCompose() },
+            onSubmitCommand: { [weak self] text in self?.submitTextCommand(text) }
         )
         setUpStatusItem()
         do { try hotkey.configure(shortcut: appState.voiceShortcut) }
@@ -120,6 +123,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overlay.onSlotSelected = { [weak self] slot in self?.bookCandidateSlot(slot) }
         overlay.onSubmitTextRequested = { [weak self] text in self?.submitTextCommand(text) }
+        // @Published delivers the new value before storing it, so read the value, not `state`.
+        voiceActivityObserver = overlay.model.$state.sink { [weak appState] state in
+            MainActor.assumeIsolated {
+                appState?.isVoiceActive = state == .connecting || state == .listening || state == .working
+            }
+        }
         overlay.onBeginTypingRequested = { [weak self] in self?.switchToTyping() }
         hotkey.onRecordingStart = { [weak self] in
             Task { @MainActor in await self?.beginSession() }

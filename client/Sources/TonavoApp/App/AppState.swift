@@ -64,6 +64,9 @@ final class AppState: ObservableObject {
     @Published var previewEvents: [CalendarEventDTO] = []
     /// True while a month the calendar is showing hasn't arrived yet.
     @Published var isLoadingCalendar = false
+    /// True while Tonavo is listening or working on a request — what makes the
+    /// mark in the window breathe.
+    @Published var isVoiceActive = false
     /// True while fetching the calendar is failing; what shows is the last saved copy.
     @Published var calendarSyncFailed = false
     /// Calendars the user switched off in the sidebar. Their events stay

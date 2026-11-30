@@ -103,7 +103,8 @@ struct DashboardView: View {
             anchor: appState.focusAnchor, mode: appState.calendarViewMode,
             subtitle: TodaySummary.line(for: appState.visibleTodayEvents), isLoading: appState.isLoadingCalendar,
             onModeChange: onCalendarModeChange,
-            onNavigate: onCalendarNavigate, onToday: onCalendarToday, onAsk: onAskRequested
+            onNavigate: onCalendarNavigate, onToday: onCalendarToday, onAsk: onAskRequested,
+            voiceShortcut: appState.voiceShortcut, isVoiceActive: appState.isVoiceActive
         )
         // Clears the traffic lights, which float over the top of this column.
         .padding(.top, 44)

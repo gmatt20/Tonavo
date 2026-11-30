@@ -13,6 +13,8 @@ struct CalendarToolbar: View {
     var onNavigate: (Int) -> Void
     var onToday: () -> Void
     var onAsk: () -> Void
+    var voiceShortcut: VoiceShortcut = .rightOption
+    var isVoiceActive = false
 
     @Environment(\.openURL) private var openURL
 
@@ -35,13 +37,17 @@ struct CalendarToolbar: View {
             }
             Spacer(minLength: 12)
             Button(action: onAsk) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkle").foregroundStyle(Theme.gold)
+                HStack(spacing: 8) {
+                    BreathingMark(isActive: isVoiceActive)
+                        .frame(width: 18, height: 18)
                     Text("Ask Tonavo")
+                    Text(voiceShortcut.requiresDoublePress ? "\(voiceShortcut.title) ×2" : voiceShortcut.title)
+                        .font(Theme.TypeScale.caption)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
             .buttonStyle(.bordered)
-            .accessibilityHint("Opens Tonavo to type or speak a request")
+            .accessibilityHint("Opens Tonavo to type or speak a request. Or press \(voiceShortcut.title).")
             Menu {
                 ForEach(CalendarViewMode.allCases, id: \.self) { option in
                     Button {
