@@ -8,6 +8,7 @@ import Foundation
 @MainActor
 final class GoogleSignInService {
     private let auth: AuthClient
+    private let browser = OAuthBrowser()
 
     init() {
         auth = AuthClient(
@@ -37,14 +38,18 @@ final class GoogleSignInService {
         try? await auth.signOut(scope: .local)
     }
 
-    /// Launches the system sign-in sheet. Returns the Supabase access token
-    /// (for our server's websocket) and Google's refresh token (to hand to
-    /// POST /auth/google-token so the server can act on the Calendar later).
+    /// Completes a sign-in when the browser redirects back to `tonavo://`.
+    @discardableResult
+    func handleCallback(_ url: URL) -> Bool {
+        browser.handleCallback(url)
+    }
+
+    /// Opens Google sign-in in the default browser. Returns the Supabase
+    /// access token (for our server's websocket) and Google's refresh token
+    /// (to hand to POST /auth/google-token so the server can act on the
+    /// Calendar later).
     func signIn() async throws -> (accessToken: String, googleRefreshToken: String?) {
-        guard let anchor = NSApp.mainWindow ?? NSApp.keyWindow else {
-            throw OAuthBrowserError.missingWindow
-        }
-        let browser = OAuthBrowser(anchor: anchor)
+        let browser = browser
         let session = try await auth.signInWithOAuth(
             provider: .google,
             redirectTo: URL(string: "tonavo://auth-callback"),

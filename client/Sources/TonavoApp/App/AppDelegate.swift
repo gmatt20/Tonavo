@@ -144,6 +144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.start()
     }
 
+    /// The browser returns here (`tonavo://auth-callback`) after Google sign-in.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where googleSignIn.handleCallback(url) {
+            showPrimaryWindow()
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         hotkey.stop()
     }
