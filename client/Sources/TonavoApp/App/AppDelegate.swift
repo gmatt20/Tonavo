@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onCalendarOpenDay: { [weak self] date in self?.setCalendarView(mode: .day, anchor: date) },
             onAskRequested: { [weak self] in self?.showCompose() },
-            onSubmitCommand: { [weak self] text in self?.submitTextCommand(text) }
+            onCreateBlock: { [weak self] title, interval in self?.createBlockByHand(title: title, interval: interval) }
         )
         setUpStatusItem()
         do { try hotkey.configure(shortcut: appState.voiceShortcut) }
@@ -525,6 +525,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.transcript = ""
         overlay.model.hasConversationContext = !conversation.turns.isEmpty
         overlay.model.state = .compose
+    }
+
+    /// Books a block of time the user shaped on the grid. It goes straight to
+    /// the calendar — no language model in the way — and appears at once,
+    /// provisionally, then is confirmed (or taken back) when the server answers.
+    /// Recorded in the journal like any other change, with its Undo.
+    private func createBlockByHand(title: String, interval: DateInterval) {
+        guard !isChangingAccount else { return }
+        let generation = accountGeneration
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Focus time" : title
+        let formatter = ISO8601DateFormatter()
+        let provisional = CalendarEventDTO(
+            id: "pending-\(UUID().uuidString)", summary: name,
+            start: .init(dateTime: formatter.string(from: interval.start), date: nil),
+            end: .init(dateTime: formatter.string(from: interval.end), date: nil))
+        calendarData.addProvisional(provisional)
+
+        Task { [weak self] in
+            guard let self else { return }
+            @MainActor func fail(_ message: String) {
+                self.calendarData.removeProvisional(id: provisional.id)
+                self.overlay.model.state = .error(message)
+                self.overlay.show()
+            }
+            guard let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else {
+                return fail("Sign in with Google from the menu bar first.")
+            }
+            do {
+                let block = ProposedBlockDTO(title: name, start: interval.start, end: interval.end)
+                let result = try await ActionsAPI.applyPlan([block], accessToken: accessToken)
+                guard self.accountGeneration == generation else { return }
+                guard result.status == "applied" else { return fail(result.reason ?? "Couldn't add that block.") }
+                let range = CalendarTimeFormat.range(from: interval.start, to: interval.end)
+                await self.persistHistoryEntry(
+                    transcript: "Added “\(name)” by hand", summary: "Added “\(name)”, \(range).", isError: false,
+                    undo: result.undo.map { [$0] } ?? [], conversationID: UUID()
+                )
+                self.calendarData.calendarDidChange()
+            } catch {
+                guard self.accountGeneration == generation else { return }
+                fail("Couldn’t add that block. Check your connection and try again.")
+            }
+        }
     }
 
     /// Opens the pop-up for a typed request — unless Tonavo is already

@@ -58,6 +58,18 @@ final class CalendarDataController {
         refreshIfNeeded()
     }
 
+    /// Shows an event the moment it is made, before the server has confirmed it.
+    func addProvisional(_ event: CalendarEventDTO) {
+        store.insertProvisional(event)
+        paint()
+    }
+
+    /// Takes a provisional event back off the grid, when booking it failed.
+    func removeProvisional(id: String) {
+        store.removeProvisional(id: id)
+        paint()
+    }
+
     /// Marks everything stored as due for a fresh read, without removing it.
     func invalidate() {
         store.invalidateAll()

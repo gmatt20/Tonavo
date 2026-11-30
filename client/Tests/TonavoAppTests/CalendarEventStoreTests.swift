@@ -118,3 +118,21 @@ struct CalendarEventStoreTests {
         #expect(!store.has(november))
     }
 }
+
+extension CalendarEventStoreTests {
+    @Test func aProvisionalEventShowsAtOnceInAStoredMonthAndCanBeTakenBack() {
+        let store = store()
+        store.store([], for: november)
+        store.insertProvisional(event("pending-1", from: "2026-11-10T09:00:00Z", to: "2026-11-10T10:00:00Z"))
+        #expect(store.events(from: date(11, 10), to: date(11, 11)).map(\.id) == ["pending-1"])
+
+        store.removeProvisional(id: "pending-1")
+        #expect(store.events(from: date(11, 10), to: date(11, 11)).isEmpty)
+    }
+
+    @Test func aProvisionalEventNeverCreatesAMonthThatWasNotFetched() {
+        let store = store()
+        store.insertProvisional(event("pending-1", from: "2026-11-10T09:00:00Z", to: "2026-11-10T10:00:00Z"))
+        #expect(!store.has(november))
+    }
+}

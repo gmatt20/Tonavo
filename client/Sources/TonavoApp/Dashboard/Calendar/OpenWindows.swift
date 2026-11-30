@@ -15,8 +15,6 @@ enum OpenWindows {
         var wakingEndHour = 21
         /// Anything shorter isn't room, it's a gap between meetings.
         var minimum: TimeInterval = 45 * 60
-        /// What one tap reserves at most.
-        var focusBlock: TimeInterval = 2 * 3600
     }
 
     /// The open windows on `day`, earliest first. Today's start at `now`
@@ -48,27 +46,6 @@ enum OpenWindows {
         }
         if cursor < wakeEnd { windows.append(DateInterval(start: cursor, end: wakeEnd)) }
         return windows.filter { $0.duration >= configuration.minimum }
-    }
-
-    /// What a single tap on a window reserves: from its start, at most a
-    /// focus block long — never the whole of a free afternoon.
-    static func focusBlock(in window: DateInterval, configuration: Configuration = Configuration()) -> DateInterval {
-        DateInterval(start: window.start, duration: min(window.duration, configuration.focusBlock))
-    }
-
-    /// The request a tap on an open window makes, worded the way a person
-    /// would say it so it goes through the same pipeline as voice.
-    static func reservationRequest(for block: DateInterval, calendar: Calendar = .current) -> String {
-        func style(_ base: Date.FormatStyle) -> Date.FormatStyle {
-            var style = base
-            style.calendar = calendar
-            style.timeZone = calendar.timeZone
-            return style
-        }
-        let day = block.start.formatted(style(.dateTime.weekday(.wide).month(.wide).day()))
-        let start = block.start.formatted(style(.dateTime.hour().minute()))
-        let end = block.end.formatted(style(.dateTime.hour().minute()))
-        return "Block focus time on \(day) from \(start) to \(end)."
     }
 
     /// "2h 30m", "45m", "3h" — whichever units are actually non-zero.

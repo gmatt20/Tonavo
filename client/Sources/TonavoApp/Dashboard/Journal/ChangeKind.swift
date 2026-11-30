@@ -14,9 +14,9 @@ func changeKind(for entry: HistoryEntry) -> (label: String, symbolName: String) 
         return ("Answered", "checkmark")
     }
     switch undoType {
-    case "delete_event": return ("Created", "plus")
+    case "delete_event", "delete_plan": return ("Created", "plus")
     case "update_event": return ("Moved", "arrow.right")
-    case "restore_event": return ("Deleted", "trash")
+    case "restore_event", "restore_plan": return ("Deleted", "trash")
     default: return ("Changed", "pencil")
     }
 }

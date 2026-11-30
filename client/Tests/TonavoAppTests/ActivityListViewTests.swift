@@ -32,3 +32,15 @@ struct ActivityListViewTests {
         #expect(kind.label == "Failed")
     }
 }
+
+extension ActivityListViewTests {
+    @Test func undoingAPlanMeansTheForwardActionCreatedBlocks() {
+        let kind = changeKind(for: entry(undo: [["type": .string("delete_plan"), "event_ids": .array([.string("e1")])]]))
+        #expect(kind.label == "Created")
+    }
+
+    @Test func undoingAUndoneBlockMeansItWasDeleted() {
+        let kind = changeKind(for: entry(undo: [["type": .string("restore_plan"), "blocks": .array([])]]))
+        #expect(kind.label == "Deleted")
+    }
+}

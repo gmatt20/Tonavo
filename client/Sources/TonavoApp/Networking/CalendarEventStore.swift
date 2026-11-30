@@ -135,6 +135,22 @@ final class CalendarEventStore {
         persist()
     }
 
+    /// Adds an event the server hasn't confirmed yet, into every stored month it
+    /// touches, so it shows the moment it is made. Months not stored yet are
+    /// left alone: creating one would pass it off as fetched. The next read of
+    /// a month replaces the whole month, which is also what retires this.
+    func insertProvisional(_ event: CalendarEventDTO) {
+        guard let start = event.start.resolvedDate else { return }
+        let end = max(event.end.resolvedDate ?? start, start.addingTimeInterval(1))
+        for key in months(from: start, to: end) where chunks[key.id] != nil {
+            chunks[key.id]?.events.append(event)
+        }
+    }
+
+    func removeProvisional(id: String) {
+        for key in chunks.keys { chunks[key]?.events.removeAll { $0.id == id } }
+    }
+
     /// After a change on Google's side: keep every month on screen as it is,
     /// but treat all of them as due for a fresh read.
     func invalidateAll() {

@@ -9,8 +9,10 @@ struct TimeGridDayColumn: View {
     let proposedBlocks: [ProposedBlockDTO]
     let hourHeight: CGFloat
     var onSelectEvent: (CalendarEventDTO) -> Void
+    /// The block being shaped, if any — shared across columns so there is only one.
+    @Binding var draft: BlockDraft?
 
-    @Environment(\.commandSubmitter) private var commandSubmitter
+    @Environment(\.blockCreator) private var blockCreator
 
     /// An event with the span it occupies on this day.
     private struct Placed: Identifiable {
@@ -29,10 +31,7 @@ struct TimeGridDayColumn: View {
             ZStack(alignment: .topLeading) {
                 ForEach(OpenWindows.compute(on: day, events: events), id: \.start) { window in
                     let height = max(CGFloat(window.duration / 3600) * hourHeight, 22)
-                    TimeGridOpenBand(window: window, height: height) {
-                        commandSubmitter.submit(
-                            OpenWindows.reservationRequest(for: OpenWindows.focusBlock(in: window)))
-                    }
+                    TimeGridOpenBand(window: window, height: height, hourHeight: hourHeight) { draft = $0 }
                     .frame(width: max(geometry.size.width - 6, 0), height: height - 1)
                     .offset(x: 2, y: yOffset(window.start))
                 }
@@ -50,6 +49,15 @@ struct TimeGridDayColumn: View {
                 ForEach(proposedBlocks.filter { $0.start < dayEnd && $0.end > dayStart }) { block in
                     suggestion(block.title, start: block.start, end: block.end, tint: Theme.softJade, width: geometry.size.width)
                 }
+                if let binding = Binding($draft), Calendar.current.isDate(binding.wrappedValue.interval.start, inSameDayAs: day) {
+                    let interval = binding.wrappedValue.interval
+                    TimeGridDraftBlock(
+                        draft: binding, hourHeight: hourHeight,
+                        onCommit: { commit(binding.wrappedValue) }, onCancel: { draft = nil }
+                    )
+                    .frame(width: max(geometry.size.width - 6, 0), height: max(CGFloat(interval.duration / 3600) * hourHeight, 14))
+                    .offset(x: 2, y: yOffset(interval.start))
+                }
             }
         }
     }
@@ -61,6 +69,12 @@ struct TimeGridDayColumn: View {
             let clampedStart = max(start, dayStart)
             return Placed(event: event, span: clampedStart..<max(min(end, dayEnd), clampedStart.addingTimeInterval(900)))
         }
+    }
+
+    /// Books the block the user shaped, then clears the draft.
+    private func commit(_ block: BlockDraft) {
+        blockCreator.create(block.title, block.interval)
+        draft = nil
     }
 
     private func yOffset(_ date: Date) -> CGFloat {

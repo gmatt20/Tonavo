@@ -21,7 +21,7 @@ struct MainAppView: View {
     var onCalendarSelectDate: (Date) -> Void
     var onCalendarOpenDay: (Date) -> Void
     var onAskRequested: () -> Void
-    var onSubmitCommand: @MainActor @Sendable (String) -> Void
+    var onCreateBlock: @MainActor @Sendable (String, DateInterval) -> Void
 
     var body: some View {
         Group {
@@ -65,7 +65,7 @@ struct MainAppView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
-        .environment(\.commandSubmitter, CommandSubmitter(submit: onSubmitCommand))
+        .environment(\.blockCreator, BlockCreator(create: onCreateBlock))
     }
 
     private func continueShortcut() {

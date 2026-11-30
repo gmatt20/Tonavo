@@ -68,13 +68,6 @@ struct OpenWindowsTests {
         #expect(compute([holiday]) == [DateInterval(start: date(10, 7), end: date(10, 21))])
     }
 
-    @Test func oneTapReservesAtMostAFocusBlockFromTheStart() {
-        let wide = DateInterval(start: date(10, 13), end: date(10, 21))
-        #expect(OpenWindows.focusBlock(in: wide) == DateInterval(start: date(10, 13), end: date(10, 15)))
-        let narrow = DateInterval(start: date(10, 9), end: date(10, 10))
-        #expect(OpenWindows.focusBlock(in: narrow) == narrow)
-    }
-
     @Test func durationsReadInTheUnitsThatAreNonZero() {
         #expect(OpenWindows.formatted(150 * 60) == "2h 30m")
         #expect(OpenWindows.formatted(45 * 60) == "45m")
@@ -82,14 +75,3 @@ struct OpenWindowsTests {
     }
 }
 
-extension OpenWindowsTests {
-    @Test func theRequestNamesTheDayAndBothTimesInPlainWords() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 14))!
-        let request = OpenWindows.reservationRequest(for: DateInterval(start: start, duration: 7200), calendar: calendar)
-        #expect(request.hasPrefix("Block focus time on Tuesday, December 1 from "))
-        #expect(request.contains("2:00"))
-        #expect(request.contains("4:00"))
-    }
-}

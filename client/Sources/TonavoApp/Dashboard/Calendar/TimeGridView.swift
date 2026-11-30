@@ -22,6 +22,9 @@ struct TimeGridView: View {
     private var timedEvents: [CalendarEventDTO] { events.filter { !$0.start.isAllDay } }
     private var gridHeight: CGFloat { Self.hourHeight * 24 }
 
+    /// The block of the user's own time being shaped, if any.
+    @State private var draft: BlockDraft?
+
     var body: some View {
         VStack(spacing: 0) {
             TimeGridHeader(days: days, gutterWidth: Self.gutterWidth, onOpenDay: onOpenDay)
@@ -38,7 +41,10 @@ struct TimeGridView: View {
                 }
                 .scrollIndicators(.hidden)
                 .onAppear { scroll(proxy) }
-                .onChange(of: days) { scroll(proxy) }
+                .onChange(of: days) {
+                    draft = nil
+                    scroll(proxy)
+                }
             }
         }
     }
@@ -88,7 +94,7 @@ struct TimeGridView: View {
                     .offset(x: Self.gutterWidth + CGFloat(index) * columnWidth)
                 TimeGridDayColumn(
                     day: days[index], events: timedEvents, openSlots: openSlots, proposedBlocks: proposedBlocks,
-                    hourHeight: Self.hourHeight, onSelectEvent: onSelectEvent
+                    hourHeight: Self.hourHeight, onSelectEvent: onSelectEvent, draft: $draft
                 )
                 .frame(width: columnWidth, height: gridHeight, alignment: .topLeading)
                 .offset(x: Self.gutterWidth + CGFloat(index) * columnWidth)
