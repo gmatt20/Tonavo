@@ -87,7 +87,7 @@ struct DashboardView: View {
             )
         case .journal:
             JournalView(
-                history: appState.history, onUndoToggle: onUndoToggle,
+                history: appState.history, voiceShortcut: appState.voiceShortcut, onUndoToggle: onUndoToggle,
                 onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory
             )
         case .settings:
