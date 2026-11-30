@@ -9,9 +9,6 @@ import SwiftUI
 /// month grids, like Calendar's Year view.
 struct HomeView: View {
     @ObservedObject var appState: AppState
-    var onCalendarModeChange: (CalendarViewMode) -> Void
-    var onCalendarNavigate: (Int) -> Void
-    var onCalendarToday: () -> Void
     var onSubmitTextCommand: (String) -> Void
     var onSelectEvent: (CalendarEventDTO) -> Void
     /// Switches the sidebar to Journal — "open journal" on the recent-activity
@@ -20,7 +17,6 @@ struct HomeView: View {
 
     @State private var textCommand = ""
     @FocusState private var isAskFocused: Bool
-    @Environment(\.openURL) private var openURL
 
     /// Below this the two columns stop fitting side by side — the schedule's
     /// own navigation controls need roughly 330pt before the 300pt activity
@@ -50,12 +46,12 @@ struct HomeView: View {
     private func body(isNarrow: Bool) -> some View {
         if isNarrow {
             VStack(alignment: .leading, spacing: 20) {
-                scheduleColumn(isNarrow: true)
+                scheduleCard
                 contextColumn
             }
         } else {
             HStack(alignment: .top, spacing: 20) {
-                scheduleColumn(isNarrow: false)
+                scheduleCard
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 contextColumn
                     .frame(width: 300, alignment: .topLeading)
@@ -160,83 +156,6 @@ struct HomeView: View {
 
     // MARK: - Schedule (left column)
 
-    /// When narrow, the controls move to their own line rather than
-    /// competing with the title for a width that can't hold both.
-    private func scheduleColumn(isNarrow: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if isNarrow {
-                VStack(alignment: .leading, spacing: 10) {
-                    scheduleTitle
-                    calendarNavigationControls
-                }
-            } else {
-                HStack(alignment: .firstTextBaseline) {
-                    scheduleTitle
-                    Spacer(minLength: 0)
-                    calendarNavigationControls
-                }
-            }
-
-            scheduleCard
-        }
-    }
-
-    private var scheduleTitle: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(eyebrowLabel)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-            Text("Your schedule")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var eyebrowLabel: String {
-        switch appState.calendarViewMode {
-        case .day: Calendar.current.isDateInToday(appState.focusWindowStart) ? "Today" : "Day"
-        case .week: "This week"
-        case .month: "This month"
-        case .year: "This year"
-        }
-    }
-
-    private var calendarNavigationControls: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                Button { onCalendarNavigate(-1) } label: { Image(systemName: "chevron.left") }
-                    .accessibilityLabel("Previous \(appState.calendarViewMode.label.lowercased())")
-                Button("Today", action: onCalendarToday)
-                    .font(Theme.TypeScale.caption)
-                Button { onCalendarNavigate(1) } label: { Image(systemName: "chevron.right") }
-                    .accessibilityLabel("Next \(appState.calendarViewMode.label.lowercased())")
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.textSecondary)
-
-            Picker("", selection: Binding(get: { appState.calendarViewMode }, set: onCalendarModeChange)) {
-                ForEach(CalendarViewMode.allCases, id: \.self) { mode in
-                    Text(mode.label).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            // A ceiling, not a fixed width, so it compresses instead of
-            // forcing the controls row wider than the window.
-            .frame(maxWidth: 200)
-
-            Button {
-                openURL(googleCalendarWebURL)
-            } label: {
-                Image(systemName: "arrow.up.forward.square")
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.textSecondary)
-            .accessibilityLabel("Open this \(appState.calendarViewMode.label.lowercased()) in Google Calendar")
-        }
-    }
-
     private var scheduleCard: some View {
         Group {
             if appState.calendarViewMode == .day, appState.previewEvents.isEmpty, appState.proposedBlocks.isEmpty {
@@ -283,19 +202,6 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.cardPadding)
-    }
-
-    /// The release valve for whatever window is currently displayed —
-    /// anything Tonavo deliberately doesn't rebuild (recurring-series
-    /// surgery, attachments, guest permissions) is one click from the real
-    /// editor at the exact day/week/month already on screen.
-    private var googleCalendarWebURL: URL {
-        let calendar = Calendar.current
-        let anchor = displayWindow.start
-        let components = calendar.dateComponents([.year, .month, .day], from: anchor)
-        let path = "/calendar/u/0/r/\(appState.calendarViewMode.googleCalendarWebRoute)"
-            + "/\(components.year ?? 2026)/\(components.month ?? 1)/\(components.day ?? 1)"
-        return URL(string: "https://calendar.google.com" + path) ?? URL(string: "https://calendar.google.com")!
     }
 
     /// `focusWindowStart`/`End` nudged inward, away from their own exact

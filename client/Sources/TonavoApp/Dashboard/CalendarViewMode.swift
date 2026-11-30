@@ -59,6 +59,14 @@ enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The real Google Calendar web page for this mode at `anchor` — the
+    /// release valve for anything Tonavo deliberately doesn't rebuild.
+    func googleCalendarURL(anchor: Date, calendar: Calendar = .current) -> URL {
+        let parts = calendar.dateComponents([.year, .month, .day], from: anchor)
+        let path = "/calendar/u/0/r/\(googleCalendarWebRoute)/\(parts.year ?? 2026)/\(parts.month ?? 1)/\(parts.day ?? 1)"
+        return URL(string: "https://calendar.google.com" + path) ?? URL(string: "https://calendar.google.com")!
+    }
+
     /// Which mode a resolved window most likely means, for inferring a mode
     /// from a voice command's `focus_window` rather than a deliberate click
     /// — mirrors the day/week/month/year grid thresholds the Dashboard

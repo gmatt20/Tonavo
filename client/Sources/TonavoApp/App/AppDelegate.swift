@@ -72,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.setCalendarView(mode: self.appState.calendarViewMode, anchor: Date())
             },
+            onCalendarSelectDate: { [weak self] date in
+                guard let self else { return }
+                self.setCalendarView(mode: self.appState.calendarViewMode, anchor: date)
+            },
             onSubmitTextCommand: { [weak self] text in self?.submitTextCommand(text) }
         )
         setUpStatusItem()

@@ -49,6 +49,14 @@ final class AppState: ObservableObject {
     /// (the Day/Week/Month/Year control), not just derived from however
     /// wide the window happens to be.
     @Published var calendarViewMode: CalendarViewMode = .day
+    /// A date safely inside the focus window. The server computes window
+    /// edges as exact UTC instants, so reading "which day or month" straight
+    /// off an edge is wrong in any timezone west of Greenwich; nudged inward
+    /// (by at most half the window) it is not.
+    var focusAnchor: Date {
+        let nudge = min(43_200, focusWindowEnd.timeIntervalSince(focusWindowStart) / 2)
+        return focusWindowStart.addingTimeInterval(nudge)
+    }
     @Published var previewEvents: [CalendarEventDTO] = []
     /// Today's real events, independent of whatever window the grid above
     /// is currently showing — a stable anchor for the Dashboard's agenda

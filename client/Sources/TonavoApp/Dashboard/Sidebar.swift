@@ -1,138 +1,78 @@
 import SwiftUI
 
-/// Which inline destination the main content area shows.
-enum DashboardSection: CaseIterable {
-    case home, journal, settings
-
-    var label: String {
-        switch self {
-        case .home: "Home"
-        case .journal: "Journal"
-        case .settings: "Settings"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .home: "house"
-        case .journal: "book.closed"
-        case .settings: "gearshape"
-        }
-    }
-}
-
-/// The left navigation column — workspace sections, connection status, and
-/// the active shortcut, replacing the old single-column hero. Purely
-/// chrome: which section is active lives in `DashboardView`.
+/// The left column: the mini-month for jumping around the calendar, the
+/// destinations, and the two ways to talk to Tonavo. Which destination is
+/// active lives in `DashboardView`.
 struct Sidebar: View {
     @Binding var selection: DashboardSection
     var voiceShortcut: VoiceShortcut
+    let calendarAnchor: Date
+    let calendarMode: CalendarViewMode
+    var onSelectDate: (Date) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 20) {
             brandRow
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 28)
-
-            Text("Workspace")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
-
+            MiniMonthNavigator(anchor: calendarAnchor, mode: calendarMode, onSelect: onSelectDate)
             VStack(spacing: 2) {
                 ForEach(DashboardSection.allCases, id: \.self) { section in
-                    SidebarRow(
-                        label: section.label, symbolName: section.symbolName,
-                        isSelected: section == selection
-                    ) {
+                    SidebarRow(label: section.label, symbolName: section.symbolName, isSelected: section == selection) {
                         selection = section
                     }
                 }
             }
-            .padding(.horizontal, 12)
-
             Spacer(minLength: 0)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Rectangle().fill(Theme.border).frame(height: 1)
-                HStack(spacing: 6) {
-                    Circle().fill(Color.green).frame(width: 6, height: 6)
-                    Text("Google Calendar synced")
-                        .font(.system(size: 11))
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 10))
-                    Text(voiceShortcut.startInstruction)
-                        .font(.system(size: 11))
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "command")
-                        .font(.system(size: 10))
-                    Text("K to ask")
-                        .font(.system(size: 11))
-                }
-            }
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 20)
+            footer
         }
-        .frame(width: 260)
+        // Clears the window's traffic lights, which float over this column.
+        .padding(.top, 44)
+        .padding([.horizontal, .bottom], 16)
+        .frame(width: 240)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.surface)
         .overlay(alignment: .trailing) {
-            Rectangle().fill(Theme.border).frame(width: 1)
+            Rectangle().fill(Theme.border.opacity(0.6)).frame(width: 0.5)
         }
     }
 
     private var brandRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             TonavoMark(tint: Theme.gold)
-                .frame(width: 44, height: 44)
+                .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
             Text("Tonavo")
-                .font(.system(size: 32, weight: .bold))
+                .font(Theme.TypeScale.title)
                 .foregroundStyle(Theme.textPrimary)
         }
     }
-}
 
-private struct SidebarRow: View {
-    let label: String
-    let symbolName: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbolName)
-                    .font(.system(size: 13))
-                    .frame(width: 18)
-                Text(label)
-                    .font(
-                        .system(
-                            size: 13, weight: isSelected ? .semibold : .regular))
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                isSelected ? Theme.selected : Color.clear, in: RoundedRectangle(cornerRadius: 8)
-            )
-            .contentShape(Rectangle())
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            footerRow("Ask Tonavo", hint: "⌘K")
+            footerRow(voiceShortcut.requiresDoublePress ? "Talk (double-press)" : "Talk", hint: voiceShortcut.title)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .font(Theme.TypeScale.caption)
+        .foregroundStyle(Theme.textSecondary)
+        .padding(.horizontal, 10)
+    }
+
+    private func footerRow(_ title: LocalizedStringKey, hint: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer(minLength: 8)
+            Text(hint)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Theme.selected, in: .rect(cornerRadius: 4))
+        }
     }
 }
 
 #Preview {
-    Sidebar(selection: .constant(.home), voiceShortcut: .rightOption)
-        .frame(height: 600)
-        .background(Theme.background)
+    Sidebar(
+        selection: .constant(.home), voiceShortcut: .rightOption, calendarAnchor: .now, calendarMode: .week,
+        onSelectDate: { _ in }
+    )
+    .frame(height: 640)
+    .background(Theme.background)
 }

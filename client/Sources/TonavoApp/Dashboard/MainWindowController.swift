@@ -20,6 +20,7 @@ final class MainWindowController {
     private let onCalendarModeChange: (CalendarViewMode) -> Void
     private let onCalendarNavigate: (Int) -> Void
     private let onCalendarToday: () -> Void
+    private let onCalendarSelectDate: (Date) -> Void
     private let onSubmitTextCommand: (String) -> Void
     private var window: NSWindow?
 
@@ -28,7 +29,7 @@ final class MainWindowController {
         firstConversation: FirstConversationModel, overlay: OverlayModel, onEndOnboardingConversation: @escaping () -> Void, onSignIn: @escaping () -> Void, accountActions: AccountSettingsActions, onUndoToggle: @escaping (UUID) -> Void,
         onDeleteHistoryEntry: @escaping (UUID) -> Void, onClearHistory: @escaping () -> Void,
         onCalendarModeChange: @escaping (CalendarViewMode) -> Void, onCalendarNavigate: @escaping (Int) -> Void,
-        onCalendarToday: @escaping () -> Void, onSubmitTextCommand: @escaping (String) -> Void
+        onCalendarToday: @escaping () -> Void, onCalendarSelectDate: @escaping (Date) -> Void, onSubmitTextCommand: @escaping (String) -> Void
     ) {
         self.appState = appState
         self.onboarding = onboarding
@@ -45,6 +46,7 @@ final class MainWindowController {
         self.onCalendarModeChange = onCalendarModeChange
         self.onCalendarNavigate = onCalendarNavigate
         self.onCalendarToday = onCalendarToday
+        self.onCalendarSelectDate = onCalendarSelectDate
         self.onSubmitTextCommand = onSubmitTextCommand
     }
 
@@ -57,7 +59,7 @@ final class MainWindowController {
                     onSignIn: onSignIn, accountActions: accountActions, onUndoToggle: onUndoToggle,
                     onDeleteHistoryEntry: onDeleteHistoryEntry, onClearHistory: onClearHistory,
                     onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
-                    onCalendarToday: onCalendarToday, onSubmitTextCommand: onSubmitTextCommand
+                    onCalendarToday: onCalendarToday, onCalendarSelectDate: onCalendarSelectDate, onSubmitTextCommand: onSubmitTextCommand
                 )
             )
             let win = NSWindow(

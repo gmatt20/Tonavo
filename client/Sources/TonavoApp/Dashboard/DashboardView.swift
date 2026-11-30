@@ -24,6 +24,8 @@ struct DashboardView: View {
     /// Moves by one unit of the current mode: -1/+1 for Prev/Next.
     var onCalendarNavigate: (Int) -> Void
     var onCalendarToday: () -> Void
+    /// Jumps the calendar to a day picked in the sidebar's mini-month.
+    var onCalendarSelectDate: (Date) -> Void
     /// The typed equivalent of a voice command — same server pipeline, same
     /// overlay presentation. See `AppDelegate.submitTextCommand(_:)`.
     var onSubmitTextCommand: (String) -> Void
@@ -38,8 +40,15 @@ struct DashboardView: View {
         Group {
             if appState.isSignedIn {
                 HStack(spacing: 0) {
-                    Sidebar(selection: $section, voiceShortcut: appState.voiceShortcut)
-                    content
+                    Sidebar(
+                        selection: $section, voiceShortcut: appState.voiceShortcut,
+                        calendarAnchor: appState.focusAnchor, calendarMode: appState.calendarViewMode,
+                        onSelectDate: onCalendarSelectDate
+                    )
+                    VStack(spacing: 0) {
+                        if section == .home { calendarToolbar }
+                        content
+                    }
                 }
             } else {
                 connectCard
@@ -78,8 +87,7 @@ struct DashboardView: View {
         switch section {
         case .home:
             HomeView(
-                appState: appState, onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
-                onCalendarToday: onCalendarToday, onSubmitTextCommand: onSubmitTextCommand,
+                appState: appState, onSubmitTextCommand: onSubmitTextCommand,
                 onSelectEvent: { selectedEvent = $0 }, onShowJournal: { section = .journal }
             )
         case .journal:
@@ -90,6 +98,18 @@ struct DashboardView: View {
         case .settings:
             SettingsView(appState: appState, onDismiss: { section = .home }, accountActions: accountActions)
         }
+    }
+
+    private var calendarToolbar: some View {
+        CalendarToolbar(
+            anchor: appState.focusAnchor, mode: appState.calendarViewMode, onModeChange: onCalendarModeChange,
+            onNavigate: onCalendarNavigate, onToday: onCalendarToday
+        )
+        // Clears the traffic lights, which float over the top of this column.
+        .padding(.top, 44)
+        .padding(.horizontal, Theme.Spacing.margin)
+        .padding(.bottom, 12)
+        .background(Theme.background)
     }
 
     // MARK: - Signed out: one job, get connected
@@ -122,14 +142,14 @@ struct DashboardView: View {
 
 #Preview("Signed out") {
     DashboardView(appState: AppState(), onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, empty history") {
     let state = AppState()
     state.isSignedIn = true
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, week grid") {
@@ -162,7 +182,7 @@ struct DashboardView: View {
             end: .init(dateTime: time(5, 7), date: nil)),
     ]
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
 }
 
 #Preview("Signed in, with history") {
@@ -180,5 +200,5 @@ struct DashboardView: View {
         ),
     ]
     return DashboardView(appState: state, onSignIn: {}, accountActions: .preview, onUndoToggle: { _ in }, onDeleteHistoryEntry: { _ in }, onClearHistory: {},
-        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onSubmitTextCommand: { _ in })
+        onCalendarModeChange: { _ in }, onCalendarNavigate: { _ in }, onCalendarToday: {}, onCalendarSelectDate: { _ in }, onSubmitTextCommand: { _ in })
 }
