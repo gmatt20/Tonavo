@@ -98,7 +98,7 @@ private struct ConversationTurnView: View {
                             Button(entry.undoDirection == .undo ? "Undo" : "Redo") { onUndoToggle(entry.id) }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Theme.brand)
+                                .foregroundStyle(Theme.gold)
                         }
                         Button("Delete") { onDelete(entry.id) }
                             .buttonStyle(.plain)

@@ -76,7 +76,7 @@ struct HomeView: View {
     /// much is open, and what's next — the glanceable answer the old filler
     /// subtitle wasn't giving.
     private var headerStatus: String {
-        let events = appState.todayEvents
+        let events = appState.visibleTodayEvents
         var parts: [String] = [events.count == 1 ? "1 event" : "\(events.count) events"]
         let gap = FreeTimeToday.longestRemainingGap(in: events)
         if gap > 0 { parts.append("\(FreeTimeToday.formatted(gap)) free") }
@@ -158,13 +158,13 @@ struct HomeView: View {
 
     private var scheduleCard: some View {
         Group {
-            if appState.calendarViewMode == .day, appState.previewEvents.isEmpty, appState.proposedBlocks.isEmpty {
+            if appState.calendarViewMode == .day, appState.visiblePreviewEvents.isEmpty, appState.proposedBlocks.isEmpty {
                 emptyDay
             } else {
                 switch appState.calendarViewMode {
                 case .day:
                     CalendarDayTimeline(
-                        events: appState.previewEvents, highlightedSlots: appState.highlightedSlots,
+                        events: appState.visiblePreviewEvents, highlightedSlots: appState.highlightedSlots,
                         proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent,
                         now: Calendar.current.isDateInToday(appState.focusWindowStart) ? Date() : nil
                     )
@@ -175,9 +175,7 @@ struct HomeView: View {
                         now: Date()
                     )
                 case .month:
-                    CalendarMonthGrid(monthStart: displayWindow.start, events: appState.previewEvents, onSelectEvent: onSelectEvent)
-                case .year:
-                    CalendarYearGrid(yearStart: displayWindow.start, events: appState.previewEvents)
+                    CalendarMonthGrid(monthStart: displayWindow.start, events: appState.visiblePreviewEvents, onSelectEvent: onSelectEvent)
                 }
             }
         }
@@ -231,7 +229,7 @@ struct HomeView: View {
         var cursor = start
         while cursor < end {
             let nextDay = calendar.date(byAdding: .day, value: 1, to: cursor) ?? end
-            let events = appState.previewEvents.filter { event in
+            let events = appState.visiblePreviewEvents.filter { event in
                 guard let eventDate = event.start.resolvedDate else { return false }
                 return eventDate >= cursor && eventDate < nextDay
             }
@@ -256,13 +254,13 @@ struct HomeView: View {
             Button("Open journal", action: onShowJournal)
                 .buttonStyle(.plain)
                 .font(Theme.TypeScale.caption)
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 
     private var nextEvent: CalendarEventDTO? {
         let now = Date()
-        return appState.todayEvents
+        return appState.visibleTodayEvents
             .filter { !$0.start.isAllDay }
             .compactMap { event -> (CalendarEventDTO, Date)? in
                 guard let start = event.start.resolvedDate, start > now else { return nil }
@@ -296,7 +294,7 @@ struct HomeView: View {
     }
 
     private var freeTimeCard: some View {
-        let gap = FreeTimeToday.longestRemainingGap(in: appState.todayEvents)
+        let gap = FreeTimeToday.longestRemainingGap(in: appState.visibleTodayEvents)
         return Button {
             onSubmitTextCommand("Block two hours of focus time today.")
         } label: {
@@ -313,7 +311,7 @@ struct HomeView: View {
                 if gap > 0 {
                     Text("Block 2h of focus")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
+                        .foregroundStyle(Theme.gold)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

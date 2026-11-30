@@ -21,9 +21,9 @@ struct CalendarToolbar: View {
             Picker("View", selection: Binding(get: { mode }, set: onModeChange)) {
                 ForEach(CalendarViewMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
-            .frame(maxWidth: 200)
+            .fixedSize()
             Button("Today", action: onToday)
                 .buttonStyle(.bordered)
             HStack(spacing: 2) {

@@ -32,18 +32,11 @@ struct CalendarViewModeTests {
         #expect(end == Self.utc.date(from: DateComponents(year: 2026, month: 12, day: 1))!)
     }
 
-    @Test func yearWindowSpansJanuaryThroughDecember() {
-        let anchor = Self.utc.date(from: DateComponents(year: 2026, month: 6, day: 15))!
-        let (start, end) = CalendarViewMode.year.window(containing: anchor, calendar: Self.utc)
-        #expect(start == Self.utc.date(from: DateComponents(year: 2026, month: 1, day: 1))!)
-        #expect(end == Self.utc.date(from: DateComponents(year: 2027, month: 1, day: 1))!)
-    }
-
     static let inferenceCases: [(span: TimeInterval, expected: CalendarViewMode)] = [
         (43_200, .day),
         (7 * 86_400, .week),
         (30 * 86_400, .month),
-        (200 * 86_400, .year),
+        (200 * 86_400, .month),
     ]
 
     @Test(arguments: inferenceCases)

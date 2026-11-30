@@ -43,7 +43,8 @@ struct DashboardView: View {
                     Sidebar(
                         selection: $section, voiceShortcut: appState.voiceShortcut,
                         calendarAnchor: appState.focusAnchor, calendarMode: appState.calendarViewMode,
-                        onSelectDate: onCalendarSelectDate
+                        onSelectDate: onCalendarSelectDate, calendars: appState.calendarSources,
+                        hiddenCalendarIDs: appState.hiddenCalendarIDs, onToggleCalendar: appState.toggleCalendar
                     )
                     VStack(spacing: 0) {
                         if section == .home { calendarToolbar }

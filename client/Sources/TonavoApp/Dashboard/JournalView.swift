@@ -213,7 +213,7 @@ private struct ConversationThreadRow: View {
         HStack(spacing: 12) {
             Image(systemName: "bubble.left.and.bubble.right.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(Theme.gold)
                 .frame(width: 32, height: 32)
                 .background(Theme.selected, in: RoundedRectangle(cornerRadius: 9))
 
@@ -261,7 +261,7 @@ private struct HistoryRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: kind.symbolName)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(entry.isError ? Color.red : Theme.brand)
+                .foregroundStyle(entry.isError ? Color.red : Theme.gold)
                 .frame(width: 30, height: 30)
                 .background(
                     entry.isError ? Color.red.opacity(0.1) : Theme.selected, in: RoundedRectangle(cornerRadius: 8)

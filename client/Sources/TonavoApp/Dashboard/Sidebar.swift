@@ -9,18 +9,29 @@ struct Sidebar: View {
     let calendarAnchor: Date
     let calendarMode: CalendarViewMode
     var onSelectDate: (Date) -> Void
+    let calendars: [CalendarSource]
+    let hiddenCalendarIDs: Set<String>
+    var onToggleCalendar: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             brandRow
             MiniMonthNavigator(anchor: calendarAnchor, mode: calendarMode, onSelect: onSelectDate)
-            VStack(spacing: 2) {
-                ForEach(DashboardSection.allCases, id: \.self) { section in
-                    SidebarRow(label: section.label, symbolName: section.symbolName, isSelected: section == selection) {
-                        selection = section
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(spacing: 2) {
+                        ForEach(DashboardSection.allCases, id: \.self) { section in
+                            SidebarRow(label: section.label, symbolName: section.symbolName, isSelected: section == selection) {
+                                selection = section
+                            }
+                        }
+                    }
+                    if !calendars.isEmpty {
+                        CalendarListSection(sources: calendars, hiddenIDs: hiddenCalendarIDs, onToggle: onToggleCalendar)
                     }
                 }
             }
+            .scrollIndicators(.hidden)
             Spacer(minLength: 0)
             footer
         }
@@ -71,7 +82,7 @@ struct Sidebar: View {
 #Preview {
     Sidebar(
         selection: .constant(.home), voiceShortcut: .rightOption, calendarAnchor: .now, calendarMode: .week,
-        onSelectDate: { _ in }
+        onSelectDate: { _ in }, calendars: [], hiddenCalendarIDs: [], onToggleCalendar: { _ in }
     )
     .frame(height: 640)
     .background(Theme.background)

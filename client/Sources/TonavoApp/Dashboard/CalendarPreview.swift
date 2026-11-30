@@ -3,8 +3,7 @@ import SwiftUI
 /// Real calendar-style previews — Google/Apple Calendar shape, not a flat
 /// list of rows — for however wide a window `DashboardView.calendarPreview`
 /// is currently showing: a single day's hourly timeline, a week of day
-/// columns sharing that timeline, a true month grid, or a year of mini
-/// month grids. `DashboardView` picks which of these to show based on how
+/// columns sharing that timeline, or a true month grid. `DashboardView` picks which of these to show based on how
 /// many days the current focus window spans.
 
 /// One day's worth of real events, for laying the calendar preview out by
@@ -140,25 +139,13 @@ private struct TimelineGridlines: View {
     }
 }
 
-/// A rotation of accent colors for event blocks — gives a timeline with
-/// several events a glanceable sense of distinct entries, the way the
-/// mockup's "Morning run"/"Programming Styles"/"Project work" blocks each
-/// carry their own left-edge color, without needing a real per-event
-/// category concept (Google Calendar's own colorId is free text the user
-/// rarely sets).
-private func timelineAccentColor(for index: Int) -> Color {
-    [Theme.gold, Theme.brand, Theme.softJade][index % 3]
-}
-
 /// One event's block on a timeline — a colored left-edge accent plus title
 /// and time, positioned by the caller via `timelineOffset`/`timelineHeight`.
 private struct TimelineEventBlock: View {
     let event: CalendarEventDTO
-    var accentColor: Color = Theme.gold
-
     var body: some View {
         HStack(spacing: 0) {
-            Rectangle().fill(accentColor).frame(width: 3)
+            Rectangle().fill(event.accentColor).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.summary ?? "Untitled")
                     .font(.system(size: 10, weight: .medium))
@@ -172,7 +159,7 @@ private struct TimelineEventBlock: View {
             .padding(.vertical, 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surfaceSecondary)
+        .background(event.accentColor.opacity(0.18))
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }
@@ -213,7 +200,7 @@ private struct TimelineGhostBlock: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(block.title)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(Theme.softJade)
                 .lineLimit(1)
             Text(block.start.formatted(date: .omitted, time: .shortened))
                 .font(.system(size: 8))
@@ -222,10 +209,10 @@ private struct TimelineGhostBlock: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        .background(Theme.softJade.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
         .overlay(
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(Theme.brand.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                .strokeBorder(Theme.softJade.opacity(0.7), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
         )
     }
 }
@@ -280,8 +267,8 @@ struct CalendarDayTimeline: View {
 
     private func nowLine(_ now: Date) -> some View {
         HStack(spacing: 4) {
-            Circle().fill(Theme.brand).frame(width: 6, height: 6)
-            Rectangle().fill(Theme.brand).frame(height: 1)
+            Circle().fill(Theme.gold).frame(width: 6, height: 6)
+            Rectangle().fill(Theme.gold).frame(height: 1)
         }
         .padding(.leading, TimelineGridlines.labelWidth + 6)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -301,8 +288,8 @@ struct CalendarDayTimeline: View {
 
             ZStack(alignment: .topLeading) {
                 TimelineGridlines(hourRange: hourRange, hourHeight: hourHeight)
-                ForEach(Array(timedEvents.enumerated()), id: \.element.id) { index, event in
-                    TimelineEventBlock(event: event, accentColor: timelineAccentColor(for: index))
+                ForEach(timedEvents) { event in
+                    TimelineEventBlock(event: event)
                         .padding(.leading, TimelineGridlines.labelWidth + 6)
                         .frame(
                             height: timelineBlockHeight(for: event, hourRange: hourRange, hourHeight: hourHeight),
@@ -387,7 +374,7 @@ struct CalendarWeekTimeline: View {
     private func nowLine(_ now: Date) -> some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
-            Rectangle().fill(Theme.brand).frame(height: 1)
+            Rectangle().fill(Theme.gold).frame(height: 1)
         }
         .offset(y: timelineOffset(for: now, hourRange: hourRange, hourHeight: hourHeight))
     }
@@ -420,10 +407,8 @@ struct CalendarWeekTimeline: View {
                     Color.clear.frame(width: TimelineGridlines.labelWidth + 6)
                     ForEach(days) { day in
                         ZStack(alignment: .topLeading) {
-                            ForEach(
-                                Array(day.events.filter { !$0.start.isAllDay }.enumerated()), id: \.element.id
-                            ) { index, event in
-                                TimelineEventBlock(event: event, accentColor: timelineAccentColor(for: index))
+                            ForEach(day.events.filter { !$0.start.isAllDay }) { event in
+                                TimelineEventBlock(event: event)
                                     .frame(
                                         height: timelineBlockHeight(
                                             for: event, hourRange: hourRange, hourHeight: hourHeight
@@ -593,7 +578,7 @@ private struct MonthCell: View {
                     .padding(.vertical, 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        Theme.gold.opacity(isCurrentMonth ? 0.14 : 0.06),
+                        event.accentColor.opacity(isCurrentMonth ? 0.22 : 0.08),
                         in: RoundedRectangle(cornerRadius: 3)
                     )
                     .onTapGesture { onSelectEvent(event) }
@@ -606,100 +591,6 @@ private struct MonthCell: View {
         }
         .padding(4)
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
-    }
-}
-
-// MARK: - Year
-
-/// A grid of mini month calendars, Calendar.app's Year view style — too
-/// small for event titles, so days with something on them just get a
-/// small dot, today highlighted solid.
-struct CalendarYearGrid: View {
-    let yearStart: Date
-    let events: [CalendarEventDTO]
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
-
-    var body: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(months, id: \.self) { month in
-                MiniMonth(monthStart: month, events: events)
-            }
-        }
-        .padding(Theme.Spacing.cardPadding)
-    }
-
-    private var months: [Date] {
-        let calendar = Calendar.current
-        let year = calendar.component(.year, from: yearStart)
-        return (1...12).compactMap { calendar.date(from: DateComponents(year: year, month: $0, day: 1)) }
-    }
-}
-
-private struct MiniMonth: View {
-    let monthStart: Date
-    let events: [CalendarEventDTO]
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(monthStart.formatted(.dateTime.month(.wide)))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary.opacity(0.7))
-
-            LazyVGrid(columns: columns, spacing: 3) {
-                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
-                    if let day {
-                        DayDot(date: day, hasEvent: hasEvent(on: day))
-                    } else {
-                        Color.clear.frame(height: 14)
-                    }
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.textPrimary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    /// One grid cell per day of the month, padded with `nil`s so day 1
-    /// lands under the right weekday column.
-    private var cells: [Date?] {
-        let calendar = Calendar.current
-        guard let range = calendar.range(of: .day, in: .month, for: monthStart) else { return [] }
-        let firstWeekday = calendar.component(.weekday, from: monthStart)
-        let leading = ((firstWeekday - calendar.firstWeekday) % 7 + 7) % 7
-        let days: [Date?] = range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: monthStart) }
-        return Array(repeating: nil, count: leading) + days
-    }
-
-    private func hasEvent(on day: Date) -> Bool {
-        let calendar = Calendar.current
-        return events.contains { event in
-            guard let date = event.start.resolvedDate else { return false }
-            return calendar.isDate(date, inSameDayAs: day)
-        }
-    }
-}
-
-private struct DayDot: View {
-    let date: Date
-    let hasEvent: Bool
-    private var isToday: Bool { Calendar.current.isDateInToday(date) }
-
-    var body: some View {
-        Text(date.formatted(.dateTime.day()))
-            .font(.system(size: 7))
-            .foregroundStyle(isToday ? Theme.brand : Theme.textPrimary.opacity(0.55))
-            .frame(width: 14, height: 14)
-            .background(isToday ? Theme.gold : Color.clear, in: Circle())
-            .overlay(alignment: .bottom) {
-                if hasEvent && !isToday {
-                    Circle()
-                        .fill(Theme.gold.opacity(0.7))
-                        .frame(width: 2.5, height: 2.5)
-                        .offset(y: 1)
-                }
-            }
     }
 }
 
@@ -744,14 +635,6 @@ private struct DayDot: View {
             end: .init(dateTime: ISO8601DateFormatter().string(from: time(12, 11)), date: nil)),
     ]
     return CalendarMonthGrid(monthStart: monthStart, events: events)
-        .padding(40)
-        .background(Theme.background)
-}
-
-#Preview("Year grid") {
-    let calendar = Calendar.current
-    let yearStart = calendar.date(from: calendar.dateComponents([.year], from: Date())) ?? Date()
-    return CalendarYearGrid(yearStart: yearStart, events: [])
         .padding(40)
         .background(Theme.background)
 }

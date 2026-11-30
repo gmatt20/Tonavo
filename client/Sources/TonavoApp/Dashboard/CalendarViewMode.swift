@@ -1,20 +1,19 @@
 import Foundation
 
 /// Which shape the Dashboard's calendar preview is in — a deliberate user
-/// choice (the Day/Week/Month/Year control, Prev/Next navigation), not just
+/// choice (the Day/Week/Month control, Prev/Next navigation), not just
 /// whatever shape happens to fit the last voice command's resolved dates.
 /// This is also exactly what gets shared with the agent as "what's
 /// currently on screen" — see `AppDelegate`'s `calendar_view` handshake
 /// field and `CalendarPreview.swift` for the grid each mode renders.
 enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
-    case day, week, month, year
+    case day, week, month
 
     var label: String {
         switch self {
         case .day: "Day"
         case .week: "Week"
         case .month: "Month"
-        case .year: "Year"
         }
     }
 
@@ -23,7 +22,6 @@ enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
         case .day: .day
         case .week: .weekOfYear
         case .month: .month
-        case .year: .year
         }
     }
 
@@ -41,21 +39,17 @@ enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
         case .month:
             let start = calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
             return (start, calendar.date(byAdding: .month, value: 1, to: start) ?? date)
-        case .year:
-            let start = calendar.dateInterval(of: .year, for: date)?.start ?? calendar.startOfDay(for: date)
-            return (start, calendar.date(byAdding: .year, value: 1, to: start) ?? date)
         }
     }
 
     /// Google Calendar's own web route segment for this mode — the release
     /// valve that opens whatever Tonavo is currently showing in the real
-    /// app for anything Tonavo deliberately doesn't rebuild. Google's web
-    /// UI has no year view at all, so `.year` falls back to `month`.
+    /// app for anything Tonavo deliberately doesn't rebuild.
     var googleCalendarWebRoute: String {
         switch self {
         case .day: "day"
         case .week: "week"
-        case .month, .year: "month"
+        case .month: "month"
         }
     }
 
@@ -69,13 +63,12 @@ enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
 
     /// Which mode a resolved window most likely means, for inferring a mode
     /// from a voice command's `focus_window` rather than a deliberate click
-    /// — mirrors the day/week/month/year grid thresholds the Dashboard
+    /// — mirrors the day/week/month grid thresholds the Dashboard
     /// already used before this mode existed as explicit state.
     static func inferred(from window: (start: Date, end: Date)) -> CalendarViewMode {
         let span = window.end.timeIntervalSince(window.start)
         if span <= 86_400 { return .day }
         if span <= 14 * 86_400 { return .week }
-        if span <= 45 * 86_400 { return .month }
-        return .year
+        return .month
     }
 }

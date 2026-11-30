@@ -9,6 +9,7 @@ final class AppState: ObservableObject {
     private static let speakRepliesKey = "speakRepliesEnabled"
     private static let selectedMicrophoneUIDKey = "selectedMicrophoneUID"
     private static let timeZoneOverrideKey = "timeZoneOverride"
+    private static let hiddenCalendarIDsKey = "hiddenCalendarIDs"
 
     var onShortcutChangeRequested: ((VoiceShortcut) throws -> Void)?
     @Published var isRecordingShortcut = false
@@ -58,6 +59,9 @@ final class AppState: ObservableObject {
         return focusWindowStart.addingTimeInterval(nudge)
     }
     @Published var previewEvents: [CalendarEventDTO] = []
+    /// Calendars the user switched off in the sidebar. Their events stay
+    /// fetched but are filtered from what the grids and strips show.
+    @Published private(set) var hiddenCalendarIDs: Set<String>
     /// Today's real events, independent of whatever window the grid above
     /// is currently showing — a stable anchor for the Dashboard's agenda
     /// strip so a voice-driven "show me next week" never makes today's own
@@ -104,6 +108,19 @@ final class AppState: ObservableObject {
         timeZoneOverride ?? TimeZone.autoupdatingCurrent.identifier
     }
 
+    var calendarSources: [CalendarSource] { CalendarSource.sources(from: previewEvents + todayEvents) }
+    var visiblePreviewEvents: [CalendarEventDTO] { visible(previewEvents) }
+    var visibleTodayEvents: [CalendarEventDTO] { visible(todayEvents) }
+
+    func toggleCalendar(_ id: String) {
+        if hiddenCalendarIDs.contains(id) { hiddenCalendarIDs.remove(id) } else { hiddenCalendarIDs.insert(id) }
+        defaults.set(Array(hiddenCalendarIDs), forKey: Self.hiddenCalendarIDsKey)
+    }
+
+    private func visible(_ events: [CalendarEventDTO]) -> [CalendarEventDTO] {
+        events.filter { event in event.calendarId.map { !hiddenCalendarIDs.contains($0) } ?? true }
+    }
+
     /// Device preferences remain available after sign-out; account content
     /// must disappear immediately, including cached calendar and history.
     func clearAccountData() {
@@ -124,5 +141,6 @@ final class AppState: ObservableObject {
         speakRepliesEnabled = defaults.bool(forKey: Self.speakRepliesKey)
         selectedMicrophoneUID = defaults.string(forKey: Self.selectedMicrophoneUIDKey)
         timeZoneOverride = defaults.string(forKey: Self.timeZoneOverrideKey)
+        hiddenCalendarIDs = Set(defaults.stringArray(forKey: Self.hiddenCalendarIDsKey) ?? [])
     }
 }

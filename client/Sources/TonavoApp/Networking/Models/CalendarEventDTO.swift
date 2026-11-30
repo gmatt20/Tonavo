@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// A single real event from the user's calendar, kept close to Google's own
 /// shape rather than normalized — the server passes these through untouched.
@@ -20,6 +21,12 @@ struct CalendarEventDTO: Codable, Identifiable {
     /// the deliberate release valve for anything Tonavo doesn't try to
     /// rebuild (recurring-series edits, attachments, guest permissions).
     let htmlLink: String?
+    /// Which calendar the server read this event from, with that calendar's
+    /// name and `#RRGGBB` color — what lets the grid color work apart from
+    /// personal, and lets the sidebar list and filter calendars.
+    let calendarId: String?
+    let calendarSummary: String?
+    let calendarColor: String?
 
     // Explicit defaults below exist only so the memberwise initializer
     // (used by #Preview and tests) can still omit these — decoding missing
@@ -28,7 +35,8 @@ struct CalendarEventDTO: Codable, Identifiable {
     init(
         id: String, summary: String?, start: CalendarEventTimeDTO, end: CalendarEventTimeDTO,
         location: String? = nil, description: String? = nil, attendees: [CalendarEventAttendeeDTO]? = nil,
-        hangoutLink: String? = nil, conferenceData: CalendarConferenceDataDTO? = nil, htmlLink: String? = nil
+        hangoutLink: String? = nil, conferenceData: CalendarConferenceDataDTO? = nil, htmlLink: String? = nil,
+        calendarId: String? = nil, calendarSummary: String? = nil, calendarColor: String? = nil
     ) {
         self.id = id
         self.summary = summary
@@ -40,7 +48,13 @@ struct CalendarEventDTO: Codable, Identifiable {
         self.hangoutLink = hangoutLink
         self.conferenceData = conferenceData
         self.htmlLink = htmlLink
+        self.calendarId = calendarId
+        self.calendarSummary = calendarSummary
+        self.calendarColor = calendarColor
     }
+
+    /// The event's calendar color, or the brand gold when the server sent none.
+    var accentColor: Color { calendarColor.flatMap(Color.init(hex:)) ?? Theme.gold }
 
     /// The best single join link for this event — prefers conferenceData's
     /// video entry point (covers Zoom/Teams added via "Add conferencing")

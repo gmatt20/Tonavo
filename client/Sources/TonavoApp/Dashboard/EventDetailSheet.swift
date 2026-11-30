@@ -119,7 +119,7 @@ private struct AttendeeRow: View {
         HStack(spacing: 8) {
             Text(attendee.initial)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(Theme.gold)
                 .frame(width: 20, height: 20)
                 .background(Theme.gold, in: Circle())
             Text(attendee.name)
