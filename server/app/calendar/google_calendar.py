@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 from datetime import datetime
 
 from google.oauth2.credentials import Credentials
@@ -25,6 +26,13 @@ from app.schemas.undo import (
 )
 
 logger = logging.getLogger("tonavo")
+
+# A user's calendar list (which calendars exist, their names and colors) almost
+# never changes, yet every events read begins by asking Google for it. The
+# client now loads a month at a time and several months ahead, so that
+# repeated round trip is cached per user for a few minutes.
+_CALENDAR_LIST_TTL_SECONDS = 300
+_calendar_list_cache: dict[str, tuple[float, list[dict]]] = {}
 
 
 class NoLinkedGoogleAccount(Exception):
@@ -145,9 +153,10 @@ def _block_body(block: dict) -> dict:
 
 
 class GoogleCalendarClient:
-    def __init__(self, credentials: Credentials, calendar_id: str = "primary") -> None:
+    def __init__(self, credentials: Credentials, calendar_id: str = "primary", cache_key: str | None = None) -> None:
         self._credentials = credentials
         self._calendar_id = calendar_id
+        self._cache_key = cache_key
         # googleapiclient's underlying httplib2 connection is not thread-safe,
         # and list_events reads several calendars in parallel worker threads.
         # Sharing one service across them corrupts the TLS session
@@ -167,15 +176,22 @@ class GoogleCalendarClient:
         refresh_token = await get_refresh_token(user_id)
         if refresh_token is None:
             raise NoLinkedGoogleAccount(f"No Google account linked for user {user_id}.")
-        return cls(credentials_from_refresh_token(refresh_token), calendar_id=calendar_id)
+        return cls(credentials_from_refresh_token(refresh_token), calendar_id=calendar_id, cache_key=user_id)
 
     def list_calendars(self) -> list[dict]:
         """Every calendar the user can see, each carrying its id, summary,
         color, and access role — the list that tells `list_events` which
         calendars to read (and, on the client, what color each is).
         """
+        if self._cache_key is not None:
+            cached = _calendar_list_cache.get(self._cache_key)
+            if cached and time.monotonic() - cached[0] < _CALENDAR_LIST_TTL_SECONDS:
+                return cached[1]
         result = self._service.calendarList().list().execute()
-        return result.get("items", [])
+        items = result.get("items", [])
+        if self._cache_key is not None:
+            _calendar_list_cache[self._cache_key] = (time.monotonic(), items)
+        return items
 
     def _list_events_for(self, calendar_id: str, window_start: datetime, window_end: datetime) -> list[dict]:
         result = (

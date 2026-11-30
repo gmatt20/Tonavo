@@ -511,3 +511,30 @@ def test_undo_restore_plan_recreates_the_blocks():
     assert result["undo"] == {
         "type": "delete_plan", "calendar_id": "primary", "event_ids": ["e1", "e2"], "blocks": blocks,
     }
+
+
+def test_calendar_list_is_cached_per_user_so_repeated_reads_skip_the_round_trip():
+    from app.calendar import google_calendar
+
+    google_calendar._calendar_list_cache.clear()
+    client, service = _client_with_mock_service()
+    client._cache_key = "user_cache_test"
+    service.calendarList().list().execute.return_value = {"items": [{"id": "primary"}]}
+    service.calendarList().list().execute.reset_mock()
+
+    assert client.list_calendars() == [{"id": "primary"}]
+    assert client.list_calendars() == [{"id": "primary"}]
+
+    assert service.calendarList().list().execute.call_count == 1
+    google_calendar._calendar_list_cache.clear()
+
+
+def test_calendar_list_is_not_cached_without_a_user_key():
+    client, service = _client_with_mock_service()
+    service.calendarList().list().execute.return_value = {"items": []}
+    service.calendarList().list().execute.reset_mock()
+
+    client.list_calendars()
+    client.list_calendars()
+
+    assert service.calendarList().list().execute.call_count == 2

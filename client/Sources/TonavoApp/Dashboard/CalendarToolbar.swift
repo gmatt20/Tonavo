@@ -7,6 +7,8 @@ struct CalendarToolbar: View {
     let mode: CalendarViewMode
     /// A quiet line under the title — today's status.
     var subtitle: String?
+    /// A month on screen is still arriving.
+    var isLoading = false
     var onModeChange: (CalendarViewMode) -> Void
     var onNavigate: (Int) -> Void
     var onToday: () -> Void
@@ -21,6 +23,9 @@ struct CalendarToolbar: View {
                     .font(Theme.TypeScale.display)
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
+                    .overlay(alignment: .trailing) {
+                        if isLoading { ProgressView().controlSize(.small).offset(x: 28) }
+                    }
                 if let subtitle {
                     Text(subtitle)
                         .font(Theme.TypeScale.caption)

@@ -93,7 +93,8 @@ struct DashboardView: View {
     private var calendarToolbar: some View {
         CalendarToolbar(
             anchor: appState.focusAnchor, mode: appState.calendarViewMode,
-            subtitle: TodaySummary.line(for: appState.visibleTodayEvents), onModeChange: onCalendarModeChange,
+            subtitle: TodaySummary.line(for: appState.visibleTodayEvents), isLoading: appState.isLoadingCalendar,
+            onModeChange: onCalendarModeChange,
             onNavigate: onCalendarNavigate, onToday: onCalendarToday, onAsk: onAskRequested
         )
         // Clears the traffic lights, which float over the top of this column.
