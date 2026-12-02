@@ -19,7 +19,10 @@ def test_unambiguous_create_is_ok():
     assert result.status == ValidationStatus.OK
 
 
-def test_ambiguous_reference_needs_confirmation():
+def test_an_ambiguous_reference_is_a_question_not_something_to_confirm():
+    # Regression: an ambiguous action used to be held as "needs confirmation",
+    # so the pop-up offered a Confirm button on what was really a question —
+    # and confirming it booked the model's guess as a brand new event.
     action = CreateEvent(
         confidence=0.4,
         event=_event("Lunch"),
@@ -27,8 +30,17 @@ def test_ambiguous_reference_needs_confirmation():
         ambiguity_reason="Two events match 'my 3pm'.",
     )
     result = ActionValidator().validate(action, existing_event_ids=set())
-    assert result.status == ValidationStatus.NEEDS_CONFIRMATION
+    assert result.status == ValidationStatus.NEEDS_CLARIFICATION
     assert "my 3pm" in result.reason
+
+
+def test_an_ambiguous_action_with_no_reason_still_asks_something_sensible():
+    action = CreateEvent(confidence=0.4, event=_event("Lunch"), ambiguous=True)
+
+    result = ActionValidator().validate(action, existing_event_ids=set())
+
+    assert result.status == ValidationStatus.NEEDS_CLARIFICATION
+    assert result.reason and "the user" not in result.reason.lower()
 
 
 def test_delete_is_always_destructive_and_confirms():

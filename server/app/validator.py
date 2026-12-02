@@ -20,6 +20,9 @@ from app.schemas.actions import Action, BlockTime, CreateEvent, DeleteEvent, Upd
 class ValidationStatus(str, Enum):
     OK = "ok"
     NEEDS_CONFIRMATION = "needs_confirmation"
+    #: The model could not tell what was meant. Nothing is offered to confirm —
+    #: a guess is not something to approve — the user answers the question.
+    NEEDS_CLARIFICATION = "needs_clarification"
     REJECTED = "rejected"
 
 
@@ -82,8 +85,8 @@ class ActionValidator:
         if action.ambiguous:
             return ValidatedAction(
                 action=action,
-                status=ValidationStatus.NEEDS_CONFIRMATION,
-                reason=action.ambiguity_reason or "Ambiguous reference.",
+                status=ValidationStatus.NEEDS_CLARIFICATION,
+                reason=action.ambiguity_reason or "I'm not sure what you meant. Could you say it another way?",
             )
 
         if isinstance(action, (UpdateEvent, DeleteEvent)) and action.event_id not in existing_event_ids:

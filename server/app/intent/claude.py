@@ -161,8 +161,14 @@ Use them to resolve follow-ups such as "move it to 4 instead", answers to your
 clarifying questions, and references to events just created or discussed. Preserve
 unspecified details from the referenced request, including its day and duration.
 - Interpret only the current transcript as a new request. Never replay prior actions.
+- If your previous turn offered openings for an existing event and the user now picks
+  one ("Book it on Saturday at 12", "the second one", "that works"), that is a move of
+  that same event: update_event with new_start only, using its id from the fresh
+  calendar, not a new event. This is only for that follow-up; a request that names
+  something that could be several events is still ambiguous.
 - Outcomes are what actually happened: applied means written; needs_confirmation
-  means still pending; failed/rejected means not performed. A prior optimistic reply
+  means still pending; needs_clarification means you asked a question that is still
+  unanswered; failed/rejected means not performed. A prior optimistic reply
   is not evidence of success. Undo/redo outcomes describe subsequent changes.
 - Use outcome event_id to identify an event just created, but verify it against the
   fresh calendar context. Current calendar state overrides stale conversation data.

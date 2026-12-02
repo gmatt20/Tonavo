@@ -669,3 +669,36 @@ def test_a_session_that_took_audio_keeps_its_cost(mock_authenticate, mock_for_us
     assert len(voice_limiter._hits["user_1"]) == 1
 
 
+def _unsure(reason="There are two 1:1s, and the user didn't say which."):
+    return {"status": "needs_clarification", "reason": reason, "action": {"type": "update_event"}}
+
+
+def test_an_unsure_request_shows_the_models_question_not_its_note_to_itself():
+    # Regression: the pop-up read "…but the user has not said which time they'd
+    # like" — ambiguity_reason, a note about the user, shown to the user.
+    reply = "You've got two 1:1s with Sam. Which one should I move?"
+
+    assert _final_reply(reply, [_unsure()]) == reply
+
+
+def test_an_unsure_request_never_shows_the_models_claim_that_it_acted():
+    # The model's reply may narrate the guess ("I'll move Thursday's"); with
+    # nothing asked, fall back to the reason rather than claim a write.
+    shown = _final_reply("Moved your Thursday 1:1 to Friday.", [_unsure("Which 1:1 did you mean?")])
+
+    assert shown == "Which 1:1 did you mean?"
+
+
+def test_a_clash_and_a_question_are_both_shown():
+    clash = {"status": "needs_confirmation", "reason": "That overlaps “Class”.", "action": {"type": "create_event"}}
+
+    shown = _final_reply("Which one did you mean?", [clash, _unsure()])
+
+    assert "That overlaps “Class”." in shown
+    assert "Which one did you mean?" in shown
+
+
+def test_clarification_is_not_offered_for_confirmation_by_the_server():
+    from app.validator import ValidationStatus
+
+    assert ValidationStatus.NEEDS_CLARIFICATION.value != ValidationStatus.NEEDS_CONFIRMATION.value

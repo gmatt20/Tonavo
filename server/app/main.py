@@ -215,6 +215,17 @@ def _final_reply(model_reply: str, results: list[dict]) -> str:
     pending_reasons = [
         r["reason"] for r in results if r["status"] == "needs_confirmation" and r.get("reason")
     ]
+    if any(r["status"] == "needs_clarification" for r in results):
+        # The model's reply is written to the user and, when it was unsure, asks
+        # the question. Its ambiguity_reason is a note to the server and often
+        # reads as one ("…but the user didn't say which") — so it is only the
+        # fallback, for a reply that doesn't ask anything.
+        if "?" in model_reply:
+            pending_reasons.append(model_reply)
+        else:
+            pending_reasons += [
+                r["reason"] for r in results if r["status"] == "needs_clarification" and r.get("reason")
+            ]
     if pending_reasons:
         return " ".join(dict.fromkeys(pending_reasons))
 

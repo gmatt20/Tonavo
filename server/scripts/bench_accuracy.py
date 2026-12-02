@@ -32,7 +32,7 @@ from app.config import settings  # noqa: E402
 from app.intent.accuracy import CaseResult, score_case  # noqa: E402
 from app.intent.claude import ClaudeIntentParser  # noqa: E402
 from app.intent.conversation import ConversationOutcome, ConversationTurn  # noqa: E402
-from app.schemas.actions import CreateEvent, EventDetails, UpdateEvent  # noqa: E402
+from app.schemas.actions import CreateEvent, EventDetails, FindFreeTime, UpdateEvent  # noqa: E402
 
 PT = ZoneInfo("America/Los_Angeles")
 TIMEZONE = "America/Los_Angeles"
@@ -152,6 +152,7 @@ def calendar_events() -> list[dict]:
                attendees=[{"email": "sam@example.com", "displayName": "Sam"}]),
         _event("evt_sync_fri", "Team sync", at(FRI, 9), at(FRI, 10), **work),
         _event("evt_dentist_sat", "Dentist appointment", at(SAT, 10), at(SAT, 11)),
+        _event("evt_oss_fri", "Open Source Development", at(FRI, 15), at(FRI, 17)),
     ]
 
 
@@ -312,6 +313,44 @@ CASES: list[Case] = [
     Case("Move my 1:1 with Sam to Friday at 2.", expect_ambiguous=True),
     Case("Cancel my 1:1 with Sam.", expect_ambiguous=True),
     Case("Move my 3pm.", expect_ambiguous=True),
+    # Tapping an offered opening is the move of the event being discussed, not
+    # a new event: the original used to stay put while a copy appeared.
+    Case(
+        "Book it on Saturday, November 21 at 12:00 PM.",
+        [update("evt_oss_fri", new_start=at(SAT, 12))],
+        conversation=[
+            ConversationTurn(
+                kind="command",
+                transcript="Schedule a forty minute running session starting at 8AM Mondays, Wednesdays, and Fridays.",
+                reply="Got it, Mondays, Wednesdays, and Fridays at 8 for forty minutes.",
+                outcomes=[
+                    ConversationOutcome(
+                        action=CreateEvent(
+                            confidence=0.9,
+                            event=EventDetails(
+                                title="Running Session", start=at(MON, 8), end=at(MON, 8, 40),
+                                recurrence="RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+                            ),
+                        ),
+                        status="applied",
+                    )
+                ],
+            ),
+            ConversationTurn(
+                kind="command",
+                transcript="Now could you schedule the open source development on a different time since Friday "
+                           "is a little bit too chaotic? What would you suggest?",
+                reply="Open Source Development is on Friday from 3 to 5. Friday's packed, so I'd look at Saturday "
+                      "afternoon or Sunday. I've pulled up a few open spots for you to pick from.",
+                outcomes=[
+                    ConversationOutcome(
+                        action=FindFreeTime(confidence=0.9, window_start=at(SAT, 12), window_end=at(SUN, 18), duration_minutes=120),
+                        status="ok",
+                    )
+                ],
+            ),
+        ],
+    ),
     # One-breath corrections. The first turn ends held back or asking, so the
     # second turn is judged against the same conversation a live follow-up
     # would carry — this is what makes a mishearing cheap to fix.

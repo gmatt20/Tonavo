@@ -350,3 +350,9 @@ def test_the_model_can_ask_for_a_rename():
     # to express it — and the model said it had done it anyway.
     schema = str(_TOOL["input_schema"])
     assert "new_title" in schema
+
+
+def test_picking_an_offered_time_is_a_move_not_a_new_event():
+    flat = " ".join(_SYSTEM_PROMPT.split())
+    assert "that is a move of that same event" in flat
+    assert "not a new event" in flat

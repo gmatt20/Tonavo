@@ -82,7 +82,7 @@ class FakeTranscriber:
 @pytest.mark.parametrize("event_exists, ambiguous, destructive, expected_status", [
     (True, False, False, "applied"),
     (False, False, False, "rejected"),
-    (True, True, False, "needs_confirmation"),
+    (True, True, False, "needs_clarification"),
     (True, False, True, "needs_confirmation"),
 ])
 def test_voice_followup_validates_referenced_event_against_fresh_calendar(event_exists, ambiguous, destructive, expected_status):

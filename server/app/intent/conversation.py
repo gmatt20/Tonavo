@@ -18,7 +18,7 @@ MAX_CONVERSATION_BYTES = 24_000
 
 class ConversationOutcome(BaseModel):
     action: Action | UndoAction
-    status: Literal["applied", "ok", "needs_confirmation", "rejected", "failed"]
+    status: Literal["applied", "ok", "needs_confirmation", "needs_clarification", "rejected", "failed"]
     reason: str | None = Field(default=None, max_length=2000)
     event_id: str | None = Field(default=None, max_length=1024)
 
