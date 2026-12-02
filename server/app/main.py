@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,7 @@ from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
-from app.rate_limit import admit
+from app.rate_limit import admit, voice_gate
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
@@ -376,7 +377,11 @@ async def voice_session(ws: WebSocket) -> None:
     until the client sends the sentinel text message "__end__".
     """
     await ws.accept()
-    handshake = await ws.receive_json()
+    try:
+        handshake = await asyncio.wait_for(ws.receive_json(), settings.voice_handshake_timeout_seconds)
+    except asyncio.TimeoutError:
+        await ws.close()
+        return
     speak_replies = bool(handshake.get("speak_replies", False))
     # Resolving "Thursday" or deciding what weekday a timestamp falls on has
     # to happen in the user's own timezone — UTC (the only thing the server
@@ -403,7 +408,13 @@ async def voice_session(ws: WebSocket) -> None:
         return
 
     # Just before the paid work, after everything that can fail for free.
+    if not voice_gate.try_enter(user["id"]):
+        await ws.send_json({"type": "error", "message": "Tonavo is already listening for you somewhere else.", "code": "busy"})
+        await ws.close()
+        return
+
     if refusal := admit(user["id"], voice=True):
+        voice_gate.leave(user["id"])
         await ws.send_json({
             "type": "error", "message": refusal.message,
             "code": "rate_limited", "retry_after_seconds": int(refusal.retry_after.total_seconds()),
@@ -411,8 +422,30 @@ async def voice_session(ws: WebSocket) -> None:
         await ws.close()
         return
 
+    try:
+        await _listen_and_answer(
+            ws, calendar, calendar_context, existing_event_ids, user_timezone, conversation, calendar_view, speak_replies
+        )
+    finally:
+        voice_gate.leave(user["id"])
+
+
+#: Raw linear16 at 16 kHz — what the client sends and Deepgram is told to expect.
+_AUDIO_BYTES_PER_SECOND = 16_000 * 2
+#: Past the audio cap, how much longer to wait for the client to say it is done.
+_AUDIO_GRACE_SECONDS = 10
+
+
+async def _transcribe(ws: WebSocket) -> str:
+    """Streams the socket's audio through STT and returns the final transcript.
+
+    Bounded two ways, since a client decides how long it keeps talking: audio
+    past the cap is ignored, and a client that never sends "__end__" is cut off
+    on the clock. Either way what was heard so far is still used.
+    """
     transcriber = DeepgramTranscriber()
     final_transcript_parts: list[str] = []
+    audio_cap = settings.voice_max_seconds * _AUDIO_BYTES_PER_SECOND
 
     async def on_transcript(text: str, is_final: bool) -> None:
         await ws.send_json({"type": "transcript", "text": text, "is_final": is_final})
@@ -420,20 +453,40 @@ async def voice_session(ws: WebSocket) -> None:
             final_transcript_parts.append(text)
 
     async def audio_chunks():
-        while True:
+        received = 0
+        while received < audio_cap:
             message = await ws.receive()
             if message.get("text") == "__end__":
                 return
             data = message.get("bytes")
             if data is not None:
+                received += len(data)
                 yield data
 
+    with contextlib.suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(
+            transcriber.stream(audio_chunks(), on_transcript),
+            settings.voice_max_seconds + _AUDIO_GRACE_SECONDS,
+        )
+    return " ".join(final_transcript_parts).strip()
+
+
+async def _listen_and_answer(
+    ws: WebSocket,
+    calendar: GoogleCalendarClient,
+    calendar_context: dict,
+    existing_event_ids: set[str],
+    user_timezone: str,
+    conversation: list[ConversationTurn],
+    calendar_view: CalendarView | None,
+    speak_replies: bool,
+) -> None:
+    """The paid half of a voice session: audio in, transcript, then the answer."""
     try:
-        await transcriber.stream(audio_chunks(), on_transcript)
+        transcript = await _transcribe(ws)
     except WebSocketDisconnect:
         return
 
-    transcript = " ".join(final_transcript_parts).strip()
     if not transcript:
         await ws.send_json({"type": "error", "message": "No speech detected."})
         await ws.close()

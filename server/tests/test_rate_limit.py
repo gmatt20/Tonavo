@@ -222,3 +222,62 @@ def test_waits_are_described_in_plain_words(wait, expected):
     from app.rate_limit import Refusal
 
     assert expected in Refusal(retry_after=wait, typing_still_works=False).message
+
+
+# --- the global ceiling and the one-at-a-time gate -------------------------
+
+
+def test_the_global_ceiling_refuses_everyone_once_it_is_spent(monkeypatch):
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "global_limiter", RateLimiter(Quota(2, DAY)))
+
+    assert rate_limit.admit("ann", voice=False) is None
+    assert rate_limit.admit("ben", voice=True) is None
+    refusal = rate_limit.admit("cat", voice=False)
+
+    assert refusal is not None
+    assert refusal.at_capacity
+    assert "for everyone" in refusal.message
+    assert not refusal.typing_still_works
+
+
+def test_a_user_refused_by_their_own_limit_does_not_use_up_the_global_ceiling(monkeypatch):
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "command_limiter", RateLimiter(Quota(1, DAY)))
+    monkeypatch.setattr(rate_limit, "global_limiter", RateLimiter(Quota(2, DAY)))
+    rate_limit.admit("ann", voice=False)
+
+    for _ in range(5):
+        rate_limit.admit("ann", voice=False)
+
+    assert rate_limit.admit("ben", voice=False) is None  # the second and last global slot
+
+
+def test_limits_come_from_settings():
+    from app.config import settings
+    from app.rate_limit import command_limiter, global_limiter, voice_limiter
+
+    assert command_limiter._quotas == (
+        Quota(settings.command_limit_per_hour, HOUR),
+        Quota(settings.command_limit_per_day, DAY),
+    )
+    assert voice_limiter._quotas == (
+        Quota(settings.voice_limit_per_day, DAY),
+        Quota(settings.voice_limit_per_week, WEEK),
+    )
+    assert global_limiter._quotas == (Quota(settings.global_command_limit_per_day, DAY),)
+
+
+def test_the_gate_admits_one_holder_per_key():
+    from app.rate_limit import OneAtATime
+
+    gate = OneAtATime()
+
+    assert gate.try_enter("ann")
+    assert not gate.try_enter("ann")
+    assert gate.try_enter("ben")
+    gate.leave("ann")
+    assert gate.try_enter("ann")
+    gate.leave("nobody")  # leaving without holding is harmless

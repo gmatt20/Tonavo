@@ -19,6 +19,25 @@ class Settings(BaseSettings):
     # paths never synthesize, whatever a client asks for.
     tts_enabled: bool = False
 
+    # Usage limits — see app/rate_limit.py. All counted per signed-in user except
+    # the global ceiling. Voice also spends the command budget, so the voice
+    # numbers only ever tighten it.
+    command_limit_per_hour: int = 40
+    command_limit_per_day: int = 200
+    voice_limit_per_day: int = 30
+    voice_limit_per_week: int = 120
+    # The spend backstop: every command from every user. Sized from a $20/month
+    # budget at a deliberately pessimistic ~$0.01 per command (Deepgram plus the
+    # model) — about 66 a day, rounded to 70. Replace the guess with the measured
+    # cost per command once there is usage data.
+    global_command_limit_per_day: int = 70
+    # One push-to-talk command is a sentence, not a dictation. Audio past this is
+    # ignored, and the session is cut off if it runs this long plus a grace
+    # period with no end-of-audio sentinel.
+    voice_max_seconds: int = 30
+    # How long a socket may sit open before sending its handshake.
+    voice_handshake_timeout_seconds: int = 10
+
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:8000/auth/google/callback"

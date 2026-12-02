@@ -16,6 +16,8 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from app.config import settings
+
 
 @dataclass(frozen=True)
 class Quota:
@@ -78,18 +80,48 @@ class RateLimiter:
         self._hits.clear()
 
 
+class OneAtATime:
+    """Lets each key hold one slot at a time, so one account can't run
+    several paid streams at once however fast it reconnects.
+    """
+
+    def __init__(self) -> None:
+        self._active: set[str] = set()
+
+    def try_enter(self, key: str) -> bool:
+        if key in self._active:
+            return False
+        self._active.add(key)
+        return True
+
+    def leave(self, key: str) -> None:
+        self._active.discard(key)
+
+    def clear(self) -> None:
+        self._active.clear()
+
+
+HOUR, DAY, WEEK = timedelta(hours=1), timedelta(days=1), timedelta(days=7)
+
 #: Every AI command, typed or spoken, costs a model call. Generous enough that
 #: ordinary use never notices, low enough that a stuck client or a leaked token
 #: cannot run up an unbounded bill overnight.
-COMMAND_QUOTAS = (Quota(limit=40, per=timedelta(hours=1)), Quota(limit=200, per=timedelta(days=1)))
+command_limiter = RateLimiter(
+    Quota(settings.command_limit_per_hour, HOUR), Quota(settings.command_limit_per_day, DAY)
+)
 
 #: Speech is the expensive half — a Deepgram stream on top of the model call —
 #: so voice gets a weekly allowance with a daily burst guard. It is counted
 #: *in addition to* the command quota above, never instead of it.
-VOICE_QUOTAS = (Quota(limit=30, per=timedelta(days=1)), Quota(limit=120, per=timedelta(days=7)))
+voice_limiter = RateLimiter(Quota(settings.voice_limit_per_day, DAY), Quota(settings.voice_limit_per_week, WEEK))
 
-command_limiter = RateLimiter(*COMMAND_QUOTAS)
-voice_limiter = RateLimiter(*VOICE_QUOTAS)
+#: The spend backstop: every command from every user, under one key. Whatever
+#: the per-user numbers add up to, the bill cannot pass this.
+global_limiter = RateLimiter(Quota(settings.global_command_limit_per_day, DAY))
+_EVERYONE = "everyone"
+
+#: One live voice session per user.
+voice_gate = OneAtATime()
 
 
 @dataclass(frozen=True)
@@ -99,10 +131,14 @@ class Refusal:
     retry_after: timedelta
     #: True when only the voice allowance is spent, so typing still works.
     typing_still_works: bool
+    #: True when the global daily ceiling was hit — nothing the user did.
+    at_capacity: bool = False
 
     @property
     def message(self) -> str:
         wait = _describe_wait(self.retry_after)
+        if self.at_capacity:
+            return f"Tonavo has hit its limit for today, for everyone. Try again in {wait}."
         if self.typing_still_works:
             return f"You've used your voice commands for now. Typing still works, and voice is back in {wait}."
         return f"You're going a little fast. Try again in {wait}."
@@ -116,10 +152,15 @@ def admit(user_id: str, *, voice: bool) -> Refusal | None:
     other. Call this just before the paid work, after anything that can fail
     for free, so a failed attempt costs the user nothing.
     """
+    if not global_limiter.has_room(_EVERYONE):
+        wait = global_limiter.retry_after(_EVERYONE) or timedelta(minutes=1)
+        return Refusal(retry_after=wait, typing_still_works=False, at_capacity=True)
+
     limiters = (command_limiter, voice_limiter) if voice else (command_limiter,)
     if all(limiter.has_room(user_id) for limiter in limiters):
         for limiter in limiters:
             limiter.allow(user_id)
+        global_limiter.allow(_EVERYONE)
         return None
 
     waits = [wait for limiter in limiters if (wait := limiter.retry_after(user_id))]
