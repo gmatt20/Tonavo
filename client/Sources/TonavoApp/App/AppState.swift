@@ -95,6 +95,11 @@ final class AppState: ObservableObject {
         didSet { defaults.set(speakRepliesEnabled, forKey: Self.speakRepliesKey) }
     }
 
+    /// Whether replies should actually be spoken: the user's choice, and the
+    /// feature shipped at all. Everything that asks the server for audio or
+    /// plays it goes through this, not the raw setting.
+    var wantsSpokenReplies: Bool { FeatureFlags.spokenReplies && speakRepliesEnabled }
+
     /// The Core Audio device UID the user explicitly picked in Settings, if
     /// any — `nil` means "no preference," which `AudioCapture` treats as
     /// "use the built-in mic," never a Bluetooth device by default. Stored

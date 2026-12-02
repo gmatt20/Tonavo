@@ -10,6 +10,7 @@ from datetime import timedelta
 
 from app.calendar.google_calendar import NoLinkedGoogleAccount
 from app.calendar.planner import PlannedBlock, PlanResult, UnplacedGoal
+from app.config import settings
 from app.main import (
     _apply_validated,
     _authenticate,
@@ -340,15 +341,30 @@ async def test_resolve_command_streams_status_updates_when_given_a_callback(mock
 
 @patch("app.main._synthesize_safely", new_callable=AsyncMock)
 @patch("app.main._intent_parser.parse", new_callable=AsyncMock)
-async def test_resolve_command_attaches_speech_audio_when_requested(mock_parse, mock_synthesize):
+async def test_resolve_command_attaches_speech_audio_when_requested_and_enabled(mock_parse, mock_synthesize):
     mock_parse.return_value = IntentResult(transcript="what's today", actions=[], reply="Nothing scheduled.")
     mock_synthesize.return_value = b"audio-bytes"
 
-    message = await _resolve_command(
-        "what's today", MagicMock(), {"events": []}, set(), "UTC", [], None, speak_replies=True
-    )
+    with patch.object(settings, "tts_enabled", True):
+        message = await _resolve_command(
+            "what's today", MagicMock(), {"events": []}, set(), "UTC", [], None, speak_replies=True
+        )
 
     assert message["speech_audio_base64"] is not None
+
+
+@patch("app.main._synthesize_safely", new_callable=AsyncMock)
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+async def test_resolve_command_never_synthesizes_while_tts_is_off_even_if_asked(mock_parse, mock_synthesize):
+    mock_parse.return_value = IntentResult(transcript="what's today", actions=[], reply="Nothing scheduled.")
+
+    with patch.object(settings, "tts_enabled", False):
+        message = await _resolve_command(
+            "what's today", MagicMock(), {"events": []}, set(), "UTC", [], None, speak_replies=True
+        )
+
+    assert "speech_audio_base64" not in message
+    mock_synthesize.assert_not_called()
 
 
 def test_final_reply_never_lets_the_model_narrate_a_write_that_is_still_pending():

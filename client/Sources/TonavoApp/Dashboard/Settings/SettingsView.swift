@@ -47,11 +47,13 @@ struct SettingsView: View {
     private var voiceGroup: some View {
         SettingsGroup(title: "Voice") {
             ShortcutPreferencesView(appState: appState)
-            SettingsRow(title: "Speak responses aloud", detail: "Hear Tonavo’s replies, not just read them.") {
-                Toggle("Speak responses aloud", isOn: $appState.speakRepliesEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(Theme.gold)
+            if FeatureFlags.spokenReplies {
+                SettingsRow(title: "Speak responses aloud", detail: "Hear Tonavo’s replies, not just read them.") {
+                    Toggle("Speak responses aloud", isOn: $appState.speakRepliesEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(Theme.gold)
+                }
             }
             SettingsRow(
                 title: "Microphone",

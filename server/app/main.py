@@ -16,6 +16,7 @@ from app.calendar.free_time import find_alternative_slots, find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount, google_error_detail
 from app.calendar.plan_report import describe_unplaced, unplaced_from_results
 from app.calendar.planner import BlockGoal, plan_goals
+from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
@@ -297,6 +298,10 @@ async def _resolve_command(
     async def status(message: str) -> None:
         if on_status is not None:
             await on_status(message)
+
+    # A client may still ask for spoken replies; the server decides whether
+    # it will ever synthesize one.
+    speak_replies = speak_replies and settings.tts_enabled
 
     await status("Checking your calendar…")
     intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone, conversation, calendar_view)

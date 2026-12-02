@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     intent_model: str = "claude-haiku-5-5"
     # Flux TTS voice, "flux-{voice}-{language}". Full voice list: Deepgram docs.
     tts_model: str = "flux-alexis-en"
+    # Spoken replies are off. Tonavo is speech in, results on screen: nothing
+    # needs reading aloud, and synthesis is billed per use and was the one
+    # path with no cap. While this is false /speak refuses and the command
+    # paths never synthesize, whatever a client asks for.
+    tts_enabled: bool = False
 
     google_client_id: str = ""
     google_client_secret: str = ""

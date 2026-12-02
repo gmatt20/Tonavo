@@ -427,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session = client
         client.start(
             accessToken: accessToken,
-            speakRepliesEnabled: appState.speakRepliesEnabled,
+            speakRepliesEnabled: appState.wantsSpokenReplies,
             timeZoneIdentifier: appState.effectiveTimeZoneIdentifier,
             conversation: conversation.turns,
             calendarView: CalendarViewContext(
@@ -612,7 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard self.accountGeneration == generation, self.conversation.id == conversationID else { return }
             do {
                 let message = try await TextCommandAPI.send(
-                    transcript: text, accessToken: accessToken, speakRepliesEnabled: self.appState.speakRepliesEnabled,
+                    transcript: text, accessToken: accessToken, speakRepliesEnabled: self.appState.wantsSpokenReplies,
                     timeZoneIdentifier: self.appState.effectiveTimeZoneIdentifier, conversation: self.conversation.turns,
                     calendarView: CalendarViewContext(
                         mode: self.appState.calendarViewMode,
@@ -1022,7 +1022,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func speakIfEnabled(_ text: String) {
-        guard appState.speakRepliesEnabled, appState.isSignedIn else { return }
+        guard appState.wantsSpokenReplies, appState.isSignedIn else { return }
         let generation = accountGeneration
         Task { [weak self] in
             guard let self, let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else { return }
