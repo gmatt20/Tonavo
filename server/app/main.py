@@ -20,6 +20,7 @@ from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
+from app.rate_limit import admit
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
@@ -401,6 +402,15 @@ async def voice_session(ws: WebSocket) -> None:
         await ws.close()
         return
 
+    # Just before the paid work, after everything that can fail for free.
+    if refusal := admit(user["id"], voice=True):
+        await ws.send_json({
+            "type": "error", "message": refusal.message,
+            "code": "rate_limited", "retry_after_seconds": int(refusal.retry_after.total_seconds()),
+        })
+        await ws.close()
+        return
+
     transcriber = DeepgramTranscriber()
     final_transcript_parts: list[str] = []
 
@@ -488,6 +498,12 @@ async def text_command(payload: TextCommandPayload, user: dict = Depends(current
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except HttpError as exc:
         raise HTTPException(status_code=502, detail=google_error_detail(exc)) from exc
+
+    if refusal := admit(user["id"], voice=False):
+        raise HTTPException(
+            status_code=429, detail=refusal.message,
+            headers={"Retry-After": str(int(refusal.retry_after.total_seconds()))},
+        )
 
     try:
         result = await _resolve_command(

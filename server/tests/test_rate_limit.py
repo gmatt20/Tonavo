@@ -128,3 +128,97 @@ def test_old_events_are_dropped_so_memory_does_not_grow_without_bound():
         limiter.allow("ann", now=START + timedelta(minutes=minute))
 
     assert len(limiter._hits["ann"]) <= 61
+
+
+def test_has_room_records_nothing():
+    limiter = RateLimiter(Quota(1, HOUR))
+
+    assert limiter.has_room("ann", now=START)
+    assert limiter.has_room("ann", now=START)
+    assert limiter.allow("ann", now=START)
+    assert not limiter.has_room("ann", now=START)
+
+
+# --- admit: the budgets a command draws on ---------------------------------
+
+
+@pytest.fixture
+def small_budgets(monkeypatch):
+    """Two typed commands, one of which may be spoken."""
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "command_limiter", RateLimiter(Quota(2, DAY)))
+    monkeypatch.setattr(rate_limit, "voice_limiter", RateLimiter(Quota(1, DAY)))
+    return rate_limit
+
+
+def test_a_typed_command_spends_only_the_command_budget(small_budgets):
+    assert small_budgets.admit("ann", voice=False) is None
+    assert small_budgets.admit("ann", voice=False) is None
+    refusal = small_budgets.admit("ann", voice=False)
+
+    assert refusal is not None
+    assert not refusal.typing_still_works
+    # Voice was never touched.
+    assert small_budgets.voice_limiter.has_room("ann")
+
+
+def test_a_voice_command_spends_both_budgets(small_budgets):
+    assert small_budgets.admit("ann", voice=True) is None
+
+    assert not small_budgets.voice_limiter.has_room("ann")
+    assert small_budgets.command_limiter.has_room("ann")  # 1 of 2 used
+
+
+def test_an_exhausted_voice_budget_still_lets_the_user_type(small_budgets):
+    small_budgets.admit("ann", voice=True)
+
+    refusal = small_budgets.admit("ann", voice=True)
+
+    assert refusal is not None
+    assert refusal.typing_still_works
+    assert "Typing still works" in refusal.message
+    assert small_budgets.admit("ann", voice=False) is None
+
+
+def test_being_refused_by_voice_does_not_spend_the_command_budget(small_budgets):
+    small_budgets.admit("ann", voice=True)
+    for _ in range(5):
+        small_budgets.admit("ann", voice=True)
+
+    assert small_budgets.command_limiter.has_room("ann")
+
+
+def test_a_refusal_says_how_long_to_wait(small_budgets):
+    small_budgets.admit("ann", voice=True)
+
+    refusal = small_budgets.admit("ann", voice=True)
+
+    assert timedelta(hours=23) < refusal.retry_after <= DAY
+    assert "24 hours" in refusal.message
+
+
+def test_when_everything_is_spent_the_message_does_not_promise_typing(small_budgets):
+    small_budgets.admit("ann", voice=False)
+    small_budgets.admit("ann", voice=False)
+
+    refusal = small_budgets.admit("ann", voice=True)
+
+    assert not refusal.typing_still_works
+    assert "Typing still works" not in refusal.message
+
+
+@pytest.mark.parametrize(
+    ("wait", "expected"),
+    [
+        (timedelta(seconds=10), "1 minute"),
+        (timedelta(minutes=5), "5 minutes"),
+        (timedelta(minutes=90), "about 2 hours"),
+        (timedelta(hours=26), "about 26 hours"),
+        (timedelta(days=5), "about 5 days"),
+    ],
+)
+def test_waits_are_described_in_plain_words(wait, expected):
+    from app.rate_limit import Refusal
+
+    assert expected in Refusal(retry_after=wait, typing_still_works=False).message

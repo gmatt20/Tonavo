@@ -451,3 +451,28 @@ async def test_a_repeating_conflict_does_not_propose_single_day_slots():
     results = await _apply_validated(calendar=None, validated=validated, events=[shift])
 
     assert "candidate_slots" not in results[0]
+
+
+@patch("app.main.DeepgramTranscriber")
+@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.main._authenticate", new_callable=AsyncMock)
+def test_voice_session_is_refused_before_any_audio_is_transcribed(
+    mock_authenticate, mock_for_user, mock_fetch_context, mock_transcriber, monkeypatch
+):
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "voice_limiter", rate_limit.RateLimiter(rate_limit.Quota(0, timedelta(days=1))))
+    mock_authenticate.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.return_value = MagicMock()
+    mock_fetch_context.return_value = ({"events": []}, set())
+
+    with TestClient(app).websocket_connect("/ws/voice") as ws:
+        ws.send_json({"access_token": "good-token"})
+        message = ws.receive_json()
+
+    assert message["type"] == "error"
+    assert message["code"] == "rate_limited"
+    assert message["retry_after_seconds"] > 0
+    assert "Typing still works" in message["message"]
+    mock_transcriber.assert_not_called()

@@ -131,3 +131,43 @@ def test_text_command_rejects_an_empty_transcript(mock_verify):
     )
 
     assert response.status_code == 422
+
+
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_text_command_is_refused_with_retry_after_once_the_budget_is_spent(
+    mock_verify, mock_for_user, mock_fetch_context, mock_parse, monkeypatch
+):
+    from app import rate_limit
+
+    monkeypatch.setattr(rate_limit, "command_limiter", rate_limit.RateLimiter(rate_limit.Quota(1, rate_limit.timedelta(hours=1))))
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.return_value = MagicMock()
+    mock_fetch_context.return_value = ({"events": []}, set())
+    mock_parse.return_value = IntentResult(transcript="hi", actions=[], reply="Hello.")
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer good"}
+
+    first = client.post("/commands/text", json={"transcript": "hi"}, headers=headers)
+    second = client.post("/commands/text", json={"transcript": "hi"}, headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert int(second.headers["Retry-After"]) > 0
+    assert "Try again in" in second.json()["detail"]
+    mock_parse.assert_awaited_once()  # the refused one never reached the model
+
+
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_a_command_that_fails_before_the_paid_step_costs_no_budget(mock_verify, mock_for_user):
+    from app.rate_limit import command_limiter
+
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.side_effect = NoLinkedGoogleAccount("Connect Google Calendar first.")
+
+    TestClient(app).post("/commands/text", json={"transcript": "hi"}, headers={"Authorization": "Bearer good"})
+
+    assert command_limiter._hits == {}
