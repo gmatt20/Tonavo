@@ -224,7 +224,7 @@ def test_waits_are_described_in_plain_words(wait, expected):
     assert expected in Refusal(retry_after=wait, typing_still_works=False).message
 
 
-# --- the global ceiling and the one-at-a-time gate -------------------------
+# --- the global ceiling ------------------------------------------------------
 
 
 def test_the_global_ceiling_refuses_everyone_once_it_is_spent(monkeypatch):
@@ -270,14 +270,30 @@ def test_limits_come_from_settings():
     assert global_limiter._quotas == (Quota(settings.global_command_limit_per_day, DAY),)
 
 
-def test_the_gate_admits_one_holder_per_key():
-    from app.rate_limit import OneAtATime
+def test_refund_takes_back_the_latest_event():
+    limiter = RateLimiter(Quota(2, HOUR))
+    limiter.allow("ann", now=START)
+    limiter.allow("ann", now=START)
 
-    gate = OneAtATime()
+    limiter.refund("ann")
 
-    assert gate.try_enter("ann")
-    assert not gate.try_enter("ann")
-    assert gate.try_enter("ben")
-    gate.leave("ann")
-    assert gate.try_enter("ann")
-    gate.leave("nobody")  # leaving without holding is harmless
+    assert limiter.allow("ann", now=START)
+    assert not limiter.allow("ann", now=START)
+
+
+def test_refund_with_nothing_to_take_back_is_harmless():
+    limiter = RateLimiter(Quota(1, HOUR))
+
+    limiter.refund("ann")
+
+    assert limiter.allow("ann", now=START)
+
+
+def test_refunding_a_voice_command_restores_every_budget_it_spent(small_budgets, monkeypatch):
+    monkeypatch.setattr(small_budgets, "global_limiter", RateLimiter(Quota(1, DAY)))
+    small_budgets.admit("ann", voice=True)
+    assert small_budgets.admit("ann", voice=True) is not None  # voice and global both spent
+
+    small_budgets.refund("ann", voice=True)
+
+    assert small_budgets.admit("ann", voice=True) is None

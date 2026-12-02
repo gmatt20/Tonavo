@@ -90,29 +90,18 @@ class RateLimiter:
     def forget(self, key: str) -> None:
         self._hits.pop(key, None)
 
+    def refund(self, key: str) -> None:
+        """Takes back the most recent event — for work that turned out not to
+        happen. Events are recorded in order, so the last one is it.
+        """
+        hits = self._hits.get(key)
+        if hits:
+            hits.pop()
+            if not hits:
+                del self._hits[key]
+
     def clear(self) -> None:
         self._hits.clear()
-
-
-class OneAtATime:
-    """Lets each key hold one slot at a time, so one account can't run
-    several paid streams at once however fast it reconnects.
-    """
-
-    def __init__(self) -> None:
-        self._active: set[str] = set()
-
-    def try_enter(self, key: str) -> bool:
-        if key in self._active:
-            return False
-        self._active.add(key)
-        return True
-
-    def leave(self, key: str) -> None:
-        self._active.discard(key)
-
-    def clear(self) -> None:
-        self._active.clear()
 
 
 HOUR, DAY, WEEK = timedelta(hours=1), timedelta(days=1), timedelta(days=7)
@@ -133,9 +122,6 @@ voice_limiter = RateLimiter(Quota(settings.voice_limit_per_day, DAY), Quota(sett
 #: the per-user numbers add up to, the bill cannot pass this.
 global_limiter = RateLimiter(Quota(settings.global_command_limit_per_day, DAY))
 _EVERYONE = "everyone"
-
-#: One live voice session per user.
-voice_gate = OneAtATime()
 
 
 @dataclass(frozen=True)
@@ -182,6 +168,15 @@ def admit(user_id: str, *, voice: bool) -> Refusal | None:
         retry_after=max(waits, default=timedelta(minutes=1)),
         typing_still_works=voice and command_limiter.has_room(user_id),
     )
+
+
+def refund(user_id: str, *, voice: bool) -> None:
+    """Gives back a command that `admit` spent but that never did anything
+    paid — a voice session opened and abandoned before a word was said.
+    """
+    for limiter in (command_limiter, voice_limiter) if voice else (command_limiter,):
+        limiter.refund(user_id)
+    global_limiter.refund(_EVERYONE)
 
 
 #: Tell the user once they are this close to the end of an allowance.

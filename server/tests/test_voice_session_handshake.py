@@ -478,7 +478,7 @@ def test_voice_session_is_refused_before_any_audio_is_transcribed(
     mock_transcriber.assert_not_called()
 
 
-# --- session limits: handshake, audio cap, one session at a time ------------
+# --- session limits: handshake, audio cap, hang-ups --------------------------
 
 
 class _FakeSocket:
@@ -569,69 +569,6 @@ def test_voice_session_times_out_a_socket_that_never_sends_its_handshake(monkeyp
     assert message["type"] == "websocket.close"
 
 
-@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
-@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
-@patch("app.main._authenticate", new_callable=AsyncMock)
-def test_a_second_voice_session_for_the_same_user_is_turned_away_without_spending(
-    mock_authenticate, mock_for_user, mock_fetch_context
-):
-    from app.rate_limit import command_limiter, voice_gate
-
-    mock_authenticate.return_value = {"id": "user_1", "email": "a@example.com"}
-    mock_for_user.return_value = MagicMock()
-    mock_fetch_context.return_value = ({"events": []}, set())
-    voice_gate.try_enter("user_1")  # another device is mid-session
-
-    with TestClient(app).websocket_connect("/ws/voice") as ws:
-        ws.send_json({"access_token": "good-token"})
-        message = ws.receive_json()
-
-    assert message["code"] == "busy"
-    assert command_limiter._hits == {}
-
-
-@patch("app.main._listen_and_answer", new_callable=AsyncMock)
-@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
-@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
-@patch("app.main._authenticate", new_callable=AsyncMock)
-def test_the_session_slot_is_released_even_when_the_session_blows_up(
-    mock_authenticate, mock_for_user, mock_fetch_context, mock_listen
-):
-    from app.rate_limit import voice_gate
-
-    mock_authenticate.return_value = {"id": "user_1", "email": "a@example.com"}
-    mock_for_user.return_value = MagicMock()
-    mock_fetch_context.return_value = ({"events": []}, set())
-    mock_listen.side_effect = RuntimeError("boom")
-
-    with pytest.raises(RuntimeError):
-        with TestClient(app).websocket_connect("/ws/voice") as ws:
-            ws.send_json({"access_token": "good-token"})
-            ws.receive_json()
-
-    assert voice_gate.try_enter("user_1")
-
-
-@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
-@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
-@patch("app.main._authenticate", new_callable=AsyncMock)
-def test_a_voice_session_refused_by_a_limit_gives_its_slot_back(
-    mock_authenticate, mock_for_user, mock_fetch_context, monkeypatch
-):
-    from app import rate_limit
-
-    monkeypatch.setattr(rate_limit, "voice_limiter", rate_limit.RateLimiter(rate_limit.Quota(0, timedelta(days=1))))
-    mock_authenticate.return_value = {"id": "user_1", "email": "a@example.com"}
-    mock_for_user.return_value = MagicMock()
-    mock_fetch_context.return_value = ({"events": []}, set())
-
-    with TestClient(app).websocket_connect("/ws/voice") as ws:
-        ws.send_json({"access_token": "good-token"})
-        ws.receive_json()
-
-    assert rate_limit.voice_gate.try_enter("user_1")
-
-
 @patch("app.main.DeepgramTranscriber", _EchoTranscriber)
 async def test_transcribe_records_the_audio_it_took_on_the_usage():
     from app.main import _AUDIO_BYTES_PER_SECOND, _transcribe
@@ -643,3 +580,92 @@ async def test_transcribe_records_the_audio_it_took_on_the_usage():
     await _transcribe(socket, usage)
 
     assert usage.audio_seconds == 2.0
+
+
+@patch("app.main.DeepgramTranscriber", _EchoTranscriber)
+async def test_a_client_that_hangs_up_ends_the_session_instead_of_waiting():
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.main import _transcribe
+
+    socket = _FakeSocket([{"type": "websocket.disconnect", "code": 1005}])
+
+    with pytest.raises(WebSocketDisconnect):
+        await _transcribe(socket)
+
+
+class _IdleTimeoutTranscriber:
+    """Deepgram closing the stream because no audio arrived."""
+
+    async def stream(self, audio_chunks, on_transcript):
+        from websockets.exceptions import ConnectionClosedError
+        from websockets.frames import Close
+
+        raise ConnectionClosedError(Close(1011, "net0001"), None)
+
+
+@patch("app.main.DeepgramTranscriber", _IdleTimeoutTranscriber)
+async def test_deepgram_closing_an_idle_stream_means_nothing_was_said():
+    from app.main import _transcribe
+
+    assert await _transcribe(_FakeSocket([])) == ""
+
+
+@patch("app.main._transcribe", new_callable=AsyncMock)
+async def test_nothing_is_resolved_for_a_session_that_hung_up(mock_transcribe):
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.main import _listen_and_answer
+    from app.usage import CommandUsage
+
+    mock_transcribe.side_effect = WebSocketDisconnect()
+    with patch("app.main._resolve_command", new_callable=AsyncMock) as mock_resolve:
+        await _listen_and_answer(
+            MagicMock(), MagicMock(), {"events": []}, set(), "UTC", [], None, False, CommandUsage("u", "voice")
+        )
+
+    mock_resolve.assert_not_awaited()
+
+
+@patch("app.main._listen_and_answer", new_callable=AsyncMock)
+@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.main._authenticate", new_callable=AsyncMock)
+def test_a_session_that_took_no_audio_costs_the_user_nothing(
+    mock_authenticate, mock_for_user, mock_fetch_context, mock_listen
+):
+    from app.rate_limit import command_limiter, voice_limiter
+
+    mock_authenticate.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.return_value = MagicMock()
+    mock_fetch_context.return_value = ({"events": []}, set())
+
+    with TestClient(app).websocket_connect("/ws/voice") as ws:
+        ws.send_json({"access_token": "good-token"})
+
+    assert voice_limiter._hits == {}
+    assert command_limiter._hits == {}
+
+
+@patch("app.main._listen_and_answer", new_callable=AsyncMock)
+@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.main._authenticate", new_callable=AsyncMock)
+def test_a_session_that_took_audio_keeps_its_cost(mock_authenticate, mock_for_user, mock_fetch_context, mock_listen):
+    from app.rate_limit import voice_limiter
+
+    mock_authenticate.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.return_value = MagicMock()
+    mock_fetch_context.return_value = ({"events": []}, set())
+
+    async def heard_something(*args):
+        args[-1].audio_seconds = 3.0
+
+    mock_listen.side_effect = heard_something
+
+    with TestClient(app).websocket_connect("/ws/voice") as ws:
+        ws.send_json({"access_token": "good-token"})
+
+    assert len(voice_limiter._hits["user_1"]) == 1
+
+

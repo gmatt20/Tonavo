@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from googleapiclient.errors import HttpError
+from websockets.exceptions import ConnectionClosed
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user
@@ -21,7 +22,7 @@ from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
-from app.rate_limit import admit, usage_warning, voice_gate
+from app.rate_limit import admit, refund, usage_warning
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
@@ -415,13 +416,7 @@ async def voice_session(ws: WebSocket) -> None:
         return
 
     # Just before the paid work, after everything that can fail for free.
-    if not voice_gate.try_enter(user["id"]):
-        await ws.send_json({"type": "error", "message": "Tonavo is already listening for you somewhere else.", "code": "busy"})
-        await ws.close()
-        return
-
     if refusal := admit(user["id"], voice=True):
-        voice_gate.leave(user["id"])
         await ws.send_json({
             "type": "error", "message": refusal.message,
             "code": "rate_limited", "retry_after_seconds": int(refusal.retry_after.total_seconds()),
@@ -436,7 +431,8 @@ async def voice_session(ws: WebSocket) -> None:
             speak_replies, usage,
         )
     finally:
-        voice_gate.leave(user["id"])
+        if usage.audio_seconds == 0:
+            refund(user["id"], voice=True)  # opened and abandoned: nothing was spent
         usage.log()
 
 
@@ -453,11 +449,17 @@ async def _transcribe(ws: WebSocket, usage: CommandUsage | None = None) -> str:
     past the cap is ignored, and a client that never sends "__end__" is cut off
     on the clock. Either way what was heard so far is still used. The audio
     that was actually taken is recorded on `usage`.
+
+    A client that hangs up ends the stream at once rather than leaving STT
+    waiting for audio that will never come, and raises WebSocketDisconnect so
+    nothing paid runs for a session nobody is listening to. Deepgram closing an
+    idle stream (no audio within its timeout) is just "nothing was said".
     """
     transcriber = DeepgramTranscriber()
     final_transcript_parts: list[str] = []
     audio_cap = settings.voice_max_seconds * _AUDIO_BYTES_PER_SECOND
     received = 0
+    hung_up = False
 
     async def on_transcript(text: str, is_final: bool) -> None:
         await ws.send_json({"type": "transcript", "text": text, "is_final": is_final})
@@ -465,9 +467,12 @@ async def _transcribe(ws: WebSocket, usage: CommandUsage | None = None) -> str:
             final_transcript_parts.append(text)
 
     async def audio_chunks():
-        nonlocal received
+        nonlocal received, hung_up
         while received < audio_cap:
             message = await ws.receive()
+            if message.get("type") == "websocket.disconnect":
+                hung_up = True
+                return
             if message.get("text") == "__end__":
                 return
             data = message.get("bytes")
@@ -475,13 +480,15 @@ async def _transcribe(ws: WebSocket, usage: CommandUsage | None = None) -> str:
                 received += len(data)
                 yield data
 
-    with contextlib.suppress(asyncio.TimeoutError):
+    with contextlib.suppress(asyncio.TimeoutError, ConnectionClosed):
         await asyncio.wait_for(
             transcriber.stream(audio_chunks(), on_transcript),
             settings.voice_max_seconds + _AUDIO_GRACE_SECONDS,
         )
     if usage is not None:
         usage.audio_seconds = received / _AUDIO_BYTES_PER_SECOND
+    if hung_up:
+        raise WebSocketDisconnect()
     return " ".join(final_transcript_parts).strip()
 
 
