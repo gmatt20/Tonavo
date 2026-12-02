@@ -171,3 +171,24 @@ def test_a_command_that_fails_before_the_paid_step_costs_no_budget(mock_verify, 
     TestClient(app).post("/commands/text", json={"transcript": "hi"}, headers={"Authorization": "Bearer good"})
 
     assert command_limiter._hits == {}
+
+
+@patch("app.main.CommandUsage.log")
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_every_text_command_is_logged_even_when_it_fails(
+    mock_verify, mock_for_user, mock_fetch_context, mock_parse, mock_log
+):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.return_value = MagicMock()
+    mock_fetch_context.return_value = ({"events": []}, set())
+    mock_parse.side_effect = RuntimeError("model down")
+
+    response = TestClient(app).post(
+        "/commands/text", json={"transcript": "hi"}, headers={"Authorization": "Bearer good"}
+    )
+
+    assert response.status_code == 500
+    mock_log.assert_called_once()

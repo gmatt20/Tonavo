@@ -73,6 +73,20 @@ class RateLimiter:
         ]
         return max(waits) if waits else None
 
+    def tightest(self, key: str, *, now: datetime | None = None) -> tuple[Quota, int] | None:
+        """The quota this key is closest to exhausting, with how many events it
+        has left — None if the key has no history to speak of.
+        """
+        moment = now or datetime.now(timezone.utc)
+        hits = self._hits.get(key)
+        if not hits:
+            return None
+        left = [
+            (quota, max(quota.limit - sum(1 for hit in hits if moment - hit <= quota.per), 0))
+            for quota in self._quotas
+        ]
+        return min(left, key=lambda pair: pair[1] / pair[0].limit)
+
     def forget(self, key: str) -> None:
         self._hits.pop(key, None)
 
@@ -168,6 +182,28 @@ def admit(user_id: str, *, voice: bool) -> Refusal | None:
         retry_after=max(waits, default=timedelta(minutes=1)),
         typing_still_works=voice and command_limiter.has_room(user_id),
     )
+
+
+#: Tell the user once they are this close to the end of an allowance.
+_WARN_AT_FRACTION_LEFT = 0.2
+
+
+def usage_warning(user_id: str, *, voice: bool) -> str | None:
+    """A heads-up like "6 voice commands left today", once the user is within a
+    fifth of an allowance — so the limit is a surprise to nobody. Call it after
+    `admit`, which is what spent the command being reported on.
+    """
+    limiter, noun = (voice_limiter, "voice command") if voice else (command_limiter, "command")
+    tightest = limiter.tightest(user_id)
+    if tightest is None:
+        return None
+    quota, left = tightest
+    if left / quota.limit > _WARN_AT_FRACTION_LEFT:
+        return None
+    when = "this hour" if quota.per <= HOUR else "today" if quota.per <= DAY else "this week"
+    if left == 0:
+        return f"That was your last {noun} {when}."
+    return f"{left} {noun}{'' if left == 1 else 's'} left {when}."
 
 
 def _describe_wait(wait: timedelta) -> str:

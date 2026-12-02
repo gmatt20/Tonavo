@@ -193,3 +193,7 @@ class IntentResult(BaseModel):
     transcript: str
     actions: list[Action]
     reply: str
+    #: Token counts for the model call that produced this, for cost logging.
+    #: Carried on the result, not the parser, so concurrent commands can't mix
+    #: theirs up. Never serialized.
+    usage: dict[str, int] | None = Field(default=None, exclude=True)

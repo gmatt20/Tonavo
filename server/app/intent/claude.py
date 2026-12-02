@@ -290,7 +290,7 @@ class ClaudeIntentParser(IntentParser):
         parsed = _ActionsInput.model_validate(tool_use.input)
         _localize_action_times(parsed.actions, user_timezone)
         reply = parsed.reply or _fallback_reply(parsed.actions)
-        return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply)
+        return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply, usage=self.last_usage)
 
 
 def _resolve_zone(user_timezone: str) -> ZoneInfo:

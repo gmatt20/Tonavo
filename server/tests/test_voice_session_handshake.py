@@ -630,3 +630,16 @@ def test_a_voice_session_refused_by_a_limit_gives_its_slot_back(
         ws.receive_json()
 
     assert rate_limit.voice_gate.try_enter("user_1")
+
+
+@patch("app.main.DeepgramTranscriber", _EchoTranscriber)
+async def test_transcribe_records_the_audio_it_took_on_the_usage():
+    from app.main import _AUDIO_BYTES_PER_SECOND, _transcribe
+    from app.usage import CommandUsage
+
+    usage = CommandUsage("user_1", "voice")
+    socket = _FakeSocket([{"bytes": b"\0" * (_AUDIO_BYTES_PER_SECOND * 2)}, {"text": "__end__"}])
+
+    await _transcribe(socket, usage)
+
+    assert usage.audio_seconds == 2.0

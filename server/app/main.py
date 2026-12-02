@@ -21,7 +21,7 @@ from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
 from app.intent.conversation import ConversationTurn, parse_conversation
-from app.rate_limit import admit, voice_gate
+from app.rate_limit import admit, usage_warning, voice_gate
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
 from app.routes.calendar import router as calendar_router
@@ -30,6 +30,7 @@ from app.routes.speak import router as speak_router
 from app.schemas.actions import Action, ActionType, BlockTime, CreateEvent, DeleteEvent, FindFreeTime, PlanWeek, QuerySchedule, UpdateEvent
 from app.stt.deepgram import DeepgramTranscriber
 from app.tts.deepgram import DeepgramSpeaker
+from app.usage import CommandUsage
 from app.validator import ActionValidator, ValidatedAction, ValidationStatus, proposed_interval
 
 logger = logging.getLogger("tonavo")
@@ -289,13 +290,15 @@ async def _resolve_command(
     transcript: str, calendar: GoogleCalendarClient, calendar_context: dict, existing_event_ids: set[str],
     user_timezone: str, conversation: list[ConversationTurn], calendar_view: CalendarView | None,
     speak_replies: bool, on_status: Callable[[str], Awaitable[None]] | None = None,
+    usage: CommandUsage | None = None,
 ) -> dict:
     """Resolves one already-known transcript — spoken or typed — into the
     {"transcript", "actions", "reply", "focus_window"?, "speech_audio_base64"?}
     shape both /ws/voice and POST /commands/text send back. The pipeline
     doesn't care how the transcript was produced; only /ws/voice has a
     persistent connection worth streaming progress over, so `on_status`
-    is optional and POST /commands/text leaves it unset.
+    is optional and POST /commands/text leaves it unset. `usage`, when given,
+    is filled in with the model's token counts and the user's allowance warning.
     """
     async def status(message: str) -> None:
         if on_status is not None:
@@ -307,6 +310,8 @@ async def _resolve_command(
 
     await status("Checking your calendar…")
     intent_result = await _intent_parser.parse(transcript, calendar_context, user_timezone, conversation, calendar_view)
+    if usage is not None:
+        usage.tokens = intent_result.usage or {}
 
     speculative_audio: asyncio.Task[bytes] | None = None
     try:
@@ -360,6 +365,8 @@ async def _resolve_command(
         message["focus_window"] = {"start": focus_window[0].isoformat(), "end": focus_window[1].isoformat()}
     if audio:
         message["speech_audio_base64"] = base64.b64encode(audio).decode("ascii")
+    if usage is not None and (warning := usage_warning(usage.user_id, voice=usage.kind == "voice")):
+        message["usage_warning"] = warning
     return message
 
 
@@ -422,12 +429,15 @@ async def voice_session(ws: WebSocket) -> None:
         await ws.close()
         return
 
+    usage = CommandUsage(user["id"], "voice")
     try:
         await _listen_and_answer(
-            ws, calendar, calendar_context, existing_event_ids, user_timezone, conversation, calendar_view, speak_replies
+            ws, calendar, calendar_context, existing_event_ids, user_timezone, conversation, calendar_view,
+            speak_replies, usage,
         )
     finally:
         voice_gate.leave(user["id"])
+        usage.log()
 
 
 #: Raw linear16 at 16 kHz — what the client sends and Deepgram is told to expect.
@@ -436,16 +446,18 @@ _AUDIO_BYTES_PER_SECOND = 16_000 * 2
 _AUDIO_GRACE_SECONDS = 10
 
 
-async def _transcribe(ws: WebSocket) -> str:
+async def _transcribe(ws: WebSocket, usage: CommandUsage | None = None) -> str:
     """Streams the socket's audio through STT and returns the final transcript.
 
     Bounded two ways, since a client decides how long it keeps talking: audio
     past the cap is ignored, and a client that never sends "__end__" is cut off
-    on the clock. Either way what was heard so far is still used.
+    on the clock. Either way what was heard so far is still used. The audio
+    that was actually taken is recorded on `usage`.
     """
     transcriber = DeepgramTranscriber()
     final_transcript_parts: list[str] = []
     audio_cap = settings.voice_max_seconds * _AUDIO_BYTES_PER_SECOND
+    received = 0
 
     async def on_transcript(text: str, is_final: bool) -> None:
         await ws.send_json({"type": "transcript", "text": text, "is_final": is_final})
@@ -453,7 +465,7 @@ async def _transcribe(ws: WebSocket) -> str:
             final_transcript_parts.append(text)
 
     async def audio_chunks():
-        received = 0
+        nonlocal received
         while received < audio_cap:
             message = await ws.receive()
             if message.get("text") == "__end__":
@@ -468,6 +480,8 @@ async def _transcribe(ws: WebSocket) -> str:
             transcriber.stream(audio_chunks(), on_transcript),
             settings.voice_max_seconds + _AUDIO_GRACE_SECONDS,
         )
+    if usage is not None:
+        usage.audio_seconds = received / _AUDIO_BYTES_PER_SECOND
     return " ".join(final_transcript_parts).strip()
 
 
@@ -480,10 +494,11 @@ async def _listen_and_answer(
     conversation: list[ConversationTurn],
     calendar_view: CalendarView | None,
     speak_replies: bool,
+    usage: CommandUsage,
 ) -> None:
     """The paid half of a voice session: audio in, transcript, then the answer."""
     try:
-        transcript = await _transcribe(ws)
+        transcript = await _transcribe(ws, usage)
     except WebSocketDisconnect:
         return
 
@@ -498,7 +513,7 @@ async def _listen_and_answer(
     try:
         result = await _resolve_command(
             transcript, calendar, calendar_context, existing_event_ids, user_timezone, conversation,
-            calendar_view, speak_replies, on_status=on_status,
+            calendar_view, speak_replies, on_status=on_status, usage=usage,
         )
     except Exception:
         # Anything unexpected here (a malformed model response, a transient
@@ -558,15 +573,18 @@ async def text_command(payload: TextCommandPayload, user: dict = Depends(current
             headers={"Retry-After": str(int(refusal.retry_after.total_seconds()))},
         )
 
+    usage = CommandUsage(user["id"], "text")
     try:
         result = await _resolve_command(
             payload.transcript.strip(), calendar, calendar_context, existing_event_ids,
-            payload.timezone, conversation, calendar_view, payload.speak_replies,
+            payload.timezone, conversation, calendar_view, payload.speak_replies, usage=usage,
         )
     except Exception as exc:
         logger.exception("Text command failed while resolving %r", payload.transcript)
         raise HTTPException(
             status_code=500, detail="Something went wrong understanding that. Try again?"
         ) from exc
+    finally:
+        usage.log()
 
     return {"type": "actions", **result}
