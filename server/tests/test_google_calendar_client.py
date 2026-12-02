@@ -538,3 +538,90 @@ def test_calendar_list_is_not_cached_without_a_user_key():
     client.list_calendars()
 
     assert service.calendarList().list().execute.call_count == 2
+
+
+# --- time zones on repeating events and on reads ----------------------------
+
+_WEEKLY = "RRULE:FREQ=WEEKLY;BYDAY=TU"
+
+
+def _recurring_create(start, end) -> CreateEvent:
+    return CreateEvent(
+        confidence=0.9, event=EventDetails(title="Class", start=start, end=end, recurrence=_WEEKLY)
+    )
+
+
+def test_a_confirmed_repeating_event_is_given_the_calendars_zone_when_it_has_none():
+    # Regression: confirming a repeating event failed with "Missing time zone
+    # definition for start time", because the confirm round trip leaves only a
+    # numeric offset and Google refuses a repeating event without a zone name.
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+    client.list_calendars = MagicMock(
+        return_value=[{"id": "me@example.com", "primary": True, "timeZone": "America/Los_Angeles"}]
+    )
+
+    client.apply(_recurring_create(NOW, LATER))
+
+    body = service.events().insert.call_args.kwargs["body"]
+    assert body["start"]["timeZone"] == "America/Los_Angeles"
+    assert body["end"]["timeZone"] == "America/Los_Angeles"
+    assert body["recurrence"] == [_WEEKLY]
+
+
+def test_a_repeating_event_with_a_real_zone_keeps_it_and_never_asks_the_calendar():
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+    client.list_calendars = MagicMock(return_value=[{"id": "x", "primary": True, "timeZone": "UTC"}])
+
+    client.apply(_recurring_create(NOW_ZONED, LATER_ZONED))
+
+    body = service.events().insert.call_args.kwargs["body"]
+    assert body["start"]["timeZone"] == "America/New_York"
+    client.list_calendars.assert_not_called()
+
+
+def test_a_one_off_event_never_needs_the_calendar_zone():
+    client, service = _client_with_mock_service()
+    service.events().insert().execute.return_value = {"id": "evt_new"}
+    client.list_calendars = MagicMock()
+
+    client.apply(CreateEvent(confidence=0.9, event=EventDetails(title="Shift", start=NOW, end=LATER)))
+
+    client.list_calendars.assert_not_called()
+
+
+def test_a_deleted_repeating_event_is_restored_with_its_zone():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "id": "evt_1",
+        "summary": "Class",
+        "start": {"dateTime": NOW.isoformat(), "timeZone": "America/Los_Angeles"},
+        "end": {"dateTime": LATER.isoformat(), "timeZone": "America/Los_Angeles"},
+        "recurrence": [_WEEKLY],
+    }
+
+    result = client.apply(DeleteEvent(confidence=0.9, event_id="evt_1"))
+
+    restored = result["undo"]["event"]
+    assert restored["start"] == {"dateTime": NOW.isoformat(), "timeZone": "America/Los_Angeles"}
+    assert restored["end"]["timeZone"] == "America/Los_Angeles"
+
+
+def test_events_are_read_in_the_users_zone_when_one_is_given():
+    # Regression: a calendar set to UTC reported a 4 PM class as 12:00 AM.
+    client, service = _client_with_mock_service()
+    service.events().list().execute.return_value = {"items": []}
+
+    client._list_events_for("primary", NOW, LATER, "America/Los_Angeles")
+
+    assert service.events().list.call_args.kwargs["timeZone"] == "America/Los_Angeles"
+
+
+def test_events_are_read_in_the_calendars_own_zone_when_no_zone_is_given():
+    client, service = _client_with_mock_service()
+    service.events().list().execute.return_value = {"items": []}
+
+    client._list_events_for("primary", NOW, LATER)
+
+    assert "timeZone" not in service.events().list.call_args.kwargs

@@ -404,7 +404,7 @@ async def voice_session(ws: WebSocket) -> None:
         calendar_view = parse_calendar_view(handshake.get("calendar_view"))
         calendar = await GoogleCalendarClient.for_user(user["id"])
         additional_window = (calendar_view.window_start, calendar_view.window_end) if calendar_view else None
-        calendar_context, existing_event_ids = await fetch_calendar_context(calendar, additional_window)
+        calendar_context, existing_event_ids = await fetch_calendar_context(calendar, additional_window, user_timezone)
     except (ValueError, NoLinkedGoogleAccount) as exc:
         await ws.send_json({"type": "error", "message": str(exc)})
         await ws.close()
@@ -568,7 +568,7 @@ async def text_command(payload: TextCommandPayload, user: dict = Depends(current
     try:
         calendar = await GoogleCalendarClient.for_user(user["id"])
         additional_window = (calendar_view.window_start, calendar_view.window_end) if calendar_view else None
-        calendar_context, existing_event_ids = await fetch_calendar_context(calendar, additional_window)
+        calendar_context, existing_event_ids = await fetch_calendar_context(calendar, additional_window, payload.timezone)
     except NoLinkedGoogleAccount as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except HttpError as exc:

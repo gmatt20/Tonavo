@@ -192,3 +192,22 @@ def test_every_text_command_is_logged_even_when_it_fails(
 
     assert response.status_code == 500
     mock_log.assert_called_once()
+
+
+@patch("app.main._intent_parser.parse", new_callable=AsyncMock)
+@patch("app.main.fetch_calendar_context", new_callable=AsyncMock)
+@patch("app.main.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_the_calendar_is_read_in_the_users_zone(mock_verify, mock_for_user, mock_fetch_context, mock_parse):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    mock_for_user.return_value = MagicMock()
+    mock_fetch_context.return_value = ({"events": []}, set())
+    mock_parse.return_value = IntentResult(transcript="hi", actions=[], reply="Hello.")
+
+    TestClient(app).post(
+        "/commands/text",
+        json={"transcript": "hi", "timezone": "America/Los_Angeles"},
+        headers={"Authorization": "Bearer good"},
+    )
+
+    assert mock_fetch_context.call_args.args[2] == "America/Los_Angeles"

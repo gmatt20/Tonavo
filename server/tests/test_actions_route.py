@@ -163,3 +163,42 @@ def test_apply_plan_books_the_whole_week_as_one_unit(mock_verify, mock_for_user)
     assert response.status_code == 200
     assert response.json() == {"status": "applied", "undo": undo}
     calendar.apply_plan.assert_called_once()
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_confirming_a_repeating_event_books_it_in_the_users_zone(mock_verify, mock_for_user):
+    # The action came back from the client with only a "-08:00" offset; the
+    # zone sent alongside is what lets Google expand the repeat correctly.
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    calendar.apply = MagicMock(return_value={"undo": {"type": "delete_event", "event_id": "evt_new"}})
+    weekly = {
+        "type": "create_event",
+        "confidence": 0.9,
+        "event": {
+            "title": "Class", "start": "2026-12-08T16:00:00-08:00", "end": "2026-12-08T19:00:00-08:00",
+            "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=TU",
+        },
+    }
+
+    response = client.post(
+        "/actions/confirm", json={"action": weekly, "timezone": "America/Los_Angeles"}, headers=_HEADERS
+    )
+
+    assert response.status_code == 200
+    applied = calendar.apply.call_args.args[0]
+    assert applied.event.start.tzinfo.key == "America/Los_Angeles"
+    assert applied.event.start.hour == 16  # the same wall-clock time, not shifted
+
+
+@patch("app.routes.actions.GoogleCalendarClient.for_user", new_callable=AsyncMock)
+@patch("app.auth.dependencies.verify_session", new_callable=AsyncMock)
+def test_confirm_still_works_from_a_client_that_sends_no_zone(mock_verify, mock_for_user):
+    mock_verify.return_value = {"id": "user_1", "email": "a@example.com"}
+    calendar = mock_for_user.return_value
+    calendar.apply = MagicMock(return_value={"undo": {"type": "delete_event", "event_id": "evt_new"}})
+
+    response = client.post("/actions/confirm", json={"action": _CREATE_EVENT}, headers=_HEADERS)
+
+    assert response.status_code == 200

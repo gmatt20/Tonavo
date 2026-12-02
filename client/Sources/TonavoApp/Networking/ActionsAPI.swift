@@ -11,6 +11,9 @@ struct ConfirmResultDTO: Decodable {
 
 private struct ConfirmPayload: Encodable {
     let action: [String: JSONValue]
+    /// The user's zone. The action carries only a numeric offset after its
+    /// round trip through JSON, and a repeating event needs a zone *name*.
+    let timezone: String
 }
 
 
@@ -42,12 +45,14 @@ enum ActionsAPI {
     /// Hands a `needs_confirmation` action straight back to the server,
     /// unchanged, once the user has explicitly approved it — the only path
     /// that applies a destructive or ambiguous action.
-    static func confirm(_ action: [String: JSONValue], accessToken: String) async throws -> ConfirmResultDTO {
+    static func confirm(
+        _ action: [String: JSONValue], accessToken: String, timeZoneIdentifier: String
+    ) async throws -> ConfirmResultDTO {
         var request = URLRequest(url: ServerConfig.httpBaseURL.appendingPathComponent("actions/confirm"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONEncoder().encode(ConfirmPayload(action: action))
+        request.httpBody = try JSONEncoder().encode(ConfirmPayload(action: action, timezone: timeZoneIdentifier))
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

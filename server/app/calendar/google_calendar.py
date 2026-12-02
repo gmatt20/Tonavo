@@ -85,7 +85,7 @@ def _time_zone_name(dt: datetime) -> str | None:
     return getattr(dt.tzinfo, "key", None)
 
 
-def _event_body(details: EventDetails) -> dict:
+def _event_body(details: EventDetails, fallback_zone: str | None = None) -> dict:
     body: dict = {
         "summary": details.title,
         "start": {"dateTime": details.start.isoformat()},
@@ -98,6 +98,12 @@ def _event_body(details: EventDetails) -> dict:
         body["start"]["timeZone"] = zone
     if zone := _time_zone_name(details.end):
         body["end"]["timeZone"] = zone
+    if details.recurrence and fallback_zone:
+        # A confirmed action has been through JSON, which keeps only a numeric
+        # offset. Google refuses a repeating event without a zone name, so
+        # name one rather than fail the booking.
+        body["start"].setdefault("timeZone", fallback_zone)
+        body["end"].setdefault("timeZone", fallback_zone)
     if details.recurrence:
         # Google's Event resource takes recurrence as a list of RRULE/EXRULE/
         # RDATE/EXDATE lines, even for a single rule.
@@ -113,6 +119,18 @@ def _event_body(details: EventDetails) -> dict:
     return body
 
 
+def _restorable_time(when: dict) -> dict:
+    """A start/end for re-insert: the instant, plus the zone name when Google
+    gave one — a repeating event cannot be restored without it.
+    """
+    if "dateTime" not in when:
+        return {"date": when["date"]}
+    restored = {"dateTime": when["dateTime"]}
+    if when.get("timeZone"):
+        restored["timeZone"] = when["timeZone"]
+    return restored
+
+
 def _restorable_body(event: dict) -> dict:
     """The subset of a fetched Google event worth re-inserting on undo —
     its own id, etag, and other read-only fields can't be reused, and
@@ -120,12 +138,8 @@ def _restorable_body(event: dict) -> dict:
     drop them anyway.
     """
     body: dict = {"summary": event.get("summary", "")}
-    body["start"] = {"dateTime": event["start"]["dateTime"]} if "dateTime" in event["start"] else {
-        "date": event["start"]["date"]
-    }
-    body["end"] = {"dateTime": event["end"]["dateTime"]} if "dateTime" in event["end"] else {
-        "date": event["end"]["date"]
-    }
+    body["start"] = _restorable_time(event["start"])
+    body["end"] = _restorable_time(event["end"])
     if event.get("colorId"):
         body["colorId"] = event["colorId"]
     if event.get("recurrence"):
@@ -193,7 +207,9 @@ class GoogleCalendarClient:
             _calendar_list_cache[self._cache_key] = (time.monotonic(), items)
         return items
 
-    def _list_events_for(self, calendar_id: str, window_start: datetime, window_end: datetime) -> list[dict]:
+    def _list_events_for(
+        self, calendar_id: str, window_start: datetime, window_end: datetime, time_zone: str | None = None
+    ) -> list[dict]:
         result = (
             self._service.events()
             .list(
@@ -202,12 +218,18 @@ class GoogleCalendarClient:
                 timeMax=window_end.isoformat(),
                 singleEvents=True,
                 orderBy="startTime",
+                # Without this Google answers in the *calendar's* zone, which for
+                # a fresh account is often UTC — and "your 4 PM class" then
+                # reads back as "12:00 AM".
+                **({"timeZone": time_zone} if time_zone else {}),
             )
             .execute()
         )
         return result.get("items", [])
 
-    async def list_events(self, window_start: datetime, window_end: datetime) -> list[dict]:
+    async def list_events(
+        self, window_start: datetime, window_end: datetime, time_zone: str | None = None
+    ) -> list[dict]:
         """Every event across every readable calendar in the window, tagged
         with the calendar it came from (`calendarId`/`calendarSummary`/
         `calendarColor`) so later code can tell work from personal — the
@@ -215,6 +237,9 @@ class GoogleCalendarClient:
 
         Google's event ids are only unique *within* a calendar, so the tag is
         also what lets an update/delete target the right calendar later.
+
+        `time_zone` (an IANA name) is the zone the returned times are expressed
+        in; omitted, they come back in each calendar's own zone.
         """
         calendars = await asyncio.to_thread(self.list_calendars)
         readable = [cal for cal in calendars if cal.get("accessRole") in READABLE_ROLES]
@@ -226,7 +251,7 @@ class GoogleCalendarClient:
 
         fetched = await asyncio.gather(
             *(
-                asyncio.to_thread(self._list_events_for, cal["id"], window_start, window_end)
+                asyncio.to_thread(self._list_events_for, cal["id"], window_start, window_end, time_zone)
                 for cal in readable
             ),
             return_exceptions=True,
@@ -250,13 +275,28 @@ class GoogleCalendarClient:
         events.sort(key=_event_start_sort_key)
         return events
 
+    def _calendar_time_zone(self) -> str | None:
+        """The zone this calendar is set to, off the calendar list — no extra call."""
+        for entry in self.list_calendars():
+            if entry.get("id") == self._calendar_id or (self._calendar_id == "primary" and entry.get("primary")):
+                return entry.get("timeZone")
+        return None
+
+    def _zone_for_recurrence(self, details: EventDetails) -> str | None:
+        """Only a repeating event whose times carry no zone name needs one
+        supplied; everything else is placed correctly by its offset alone.
+        """
+        if details.recurrence and _time_zone_name(details.start) is None:
+            return self._calendar_time_zone()
+        return None
+
     def apply(self, action: Action) -> dict:
         """Apply a validated action and return enough info to undo it."""
         match action:
             case CreateEvent() | BlockTime():
                 insert_args: dict = {
                     "calendarId": self._calendar_id,
-                    "body": _event_body(action.event),
+                    "body": _event_body(action.event, self._zone_for_recurrence(action.event)),
                 }
                 # Adding a guest only actually invites them if Google sends the
                 # notification — the API's default is to add them silently.

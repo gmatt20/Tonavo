@@ -288,7 +288,7 @@ class ClaudeIntentParser(IntentParser):
 
         tool_use = next(b for b in response.content if b.type == "tool_use")
         parsed = _ActionsInput.model_validate(tool_use.input)
-        _localize_action_times(parsed.actions, user_timezone)
+        localize_action_times(parsed.actions, user_timezone)
         reply = parsed.reply or _fallback_reply(parsed.actions)
         return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply, usage=self.last_usage)
 
@@ -378,7 +378,7 @@ def _trim_context(calendar_context: dict) -> dict:
     return trimmed
 
 
-def _localize_action_times(actions: list[Action], user_timezone: str) -> None:
+def localize_action_times(actions: list[Action], user_timezone: str) -> None:
     """Guarantees every datetime an action carries is timezone-aware under a
     real ZoneInfo before it ever leaves the intent parser — never trust the
     model to have embedded a UTC offset itself. A naive value (the model

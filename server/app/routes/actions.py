@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.auth.dependencies import current_user
 from app.calendar.context import fetch_calendar_context
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount
+from app.intent.claude import localize_action_times
 from app.schemas.actions import Action, DeleteEvent, ProposedBlock, UpdateEvent
 from app.schemas.undo import UndoAction
 
@@ -21,6 +22,10 @@ router = APIRouter(prefix="/actions", tags=["actions"])
 
 class ConfirmPayload(BaseModel):
     action: Action
+    #: The user's IANA zone. The action made a round trip through JSON, which
+    #: keeps only a numeric offset, so this is what lets a repeating event be
+    #: booked in the zone the user meant.
+    timezone: str | None = None
 
 
 class UndoPayload(BaseModel):
@@ -62,6 +67,8 @@ async def confirm_action(payload: ConfirmPayload, user: dict = Depends(current_u
         return {"status": "failed", "reason": f"Google Calendar error: {exc.reason}"}
 
     action = payload.action
+    if payload.timezone:
+        localize_action_times([action], payload.timezone)
     if isinstance(action, (UpdateEvent, DeleteEvent)):
         # Re-check freshly — time has passed since the action was first
         # proposed, and someone may already have removed the event.

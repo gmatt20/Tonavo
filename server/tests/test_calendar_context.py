@@ -68,3 +68,30 @@ async def test_fetch_calendar_context_includes_series_master_ids():
     _, existing_event_ids = await fetch_calendar_context(calendar)
 
     assert existing_event_ids == {"evt_occ_1", "evt_solo", "series_1"}
+
+
+async def test_events_are_requested_in_the_users_zone():
+    calendar = AsyncMock()
+    calendar.list_events.return_value = []
+
+    await fetch_calendar_context(calendar, time_zone="America/Los_Angeles")
+
+    assert calendar.list_events.call_args.kwargs["time_zone"] == "America/Los_Angeles"
+
+
+async def test_a_made_up_zone_is_dropped_rather_than_sent_to_google():
+    calendar = AsyncMock()
+    calendar.list_events.return_value = []
+
+    await fetch_calendar_context(calendar, time_zone="Not/A/Zone")
+
+    assert calendar.list_events.call_args.kwargs["time_zone"] is None
+
+
+async def test_no_zone_means_the_calendars_own():
+    calendar = AsyncMock()
+    calendar.list_events.return_value = []
+
+    await fetch_calendar_context(calendar)
+
+    assert calendar.list_events.call_args.kwargs["time_zone"] is None

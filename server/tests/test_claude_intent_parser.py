@@ -10,7 +10,7 @@ from app.intent.claude import (
     _TOOL,
     _current_time_grounding,
     _fallback_reply,
-    _localize_action_times,
+    localize_action_times,
     _trim_context,
 )
 from app.schemas.actions import (
@@ -189,49 +189,49 @@ async def test_prompt_omits_the_calendar_view_line_when_not_given():
     assert "Currently displayed on screen" not in content
 
 
-def test_localize_action_times_attaches_the_user_zone_to_a_naive_datetime():
+def testlocalize_action_times_attaches_the_user_zone_to_a_naive_datetime():
     # Regression test: a naive start/end (the model resolved local time but
     # didn't suffix a UTC offset) must not reach Google's API that way —
     # that's exactly what produced "Missing time zone definition for start
     # time" in production.
     action = CreateEvent(confidence=0.9, event=EventDetails(title="Shift", start=NAIVE_START, end=NAIVE_END))
 
-    _localize_action_times([action], "America/Los_Angeles")
+    localize_action_times([action], "America/Los_Angeles")
 
     assert action.event.start.tzinfo == ZoneInfo("America/Los_Angeles")
     assert action.event.start.replace(tzinfo=None) == NAIVE_START
     assert action.event.end.tzinfo == ZoneInfo("America/Los_Angeles")
 
 
-def test_localize_action_times_converts_an_aware_datetime_without_shifting_the_instant():
+def testlocalize_action_times_converts_an_aware_datetime_without_shifting_the_instant():
     # An already-aware value (the model did include a numeric offset) gets
     # re-expressed under the named zone rather than left as a bare fixed
     # offset — so later code can read a real IANA name off it. The real
     # instant in time must not move.
     action = CreateEvent(confidence=0.9, event=EventDetails(title="Shift", start=NOW, end=LATER))
 
-    _localize_action_times([action], "America/Los_Angeles")
+    localize_action_times([action], "America/Los_Angeles")
 
     assert action.event.start.tzinfo == ZoneInfo("America/Los_Angeles")
     assert action.event.start == NOW  # same instant, not shifted
 
 
-def test_localize_action_times_falls_back_to_utc_for_an_unrecognized_zone():
+def testlocalize_action_times_falls_back_to_utc_for_an_unrecognized_zone():
     action = CreateEvent(confidence=0.9, event=EventDetails(title="Shift", start=NAIVE_START, end=NAIVE_END))
 
-    _localize_action_times([action], "Not/A/Real/Zone")
+    localize_action_times([action], "Not/A/Real/Zone")
 
     assert action.event.start.tzinfo == ZoneInfo("UTC")
 
 
-def test_localize_action_times_covers_every_action_type_that_carries_a_datetime():
+def testlocalize_action_times_covers_every_action_type_that_carries_a_datetime():
     update = UpdateEvent(confidence=0.9, event_id="evt_1", new_start=NAIVE_START, new_end=NAIVE_END)
     free_time = FindFreeTime(confidence=0.9, window_start=NAIVE_START, window_end=NAIVE_END, duration_minutes=30)
     query = QuerySchedule(confidence=0.9, window_start=NAIVE_START, window_end=NAIVE_END)
     delete = DeleteEvent(confidence=0.9, event_id="evt_2")
 
     # Must not crash on delete_event, which carries no datetime fields.
-    _localize_action_times([update, free_time, query, delete], "America/Los_Angeles")
+    localize_action_times([update, free_time, query, delete], "America/Los_Angeles")
 
     assert update.new_start.tzinfo == ZoneInfo("America/Los_Angeles")
     assert update.new_end.tzinfo == ZoneInfo("America/Los_Angeles")
@@ -241,7 +241,7 @@ def test_localize_action_times_covers_every_action_type_that_carries_a_datetime(
     assert query.window_end.tzinfo == ZoneInfo("America/Los_Angeles")
 
 
-def test_localize_action_times_covers_plan_week():
+def testlocalize_action_times_covers_plan_week():
     plan = PlanWeek(
         confidence=0.9,
         window_start=NAIVE_START,
@@ -250,7 +250,7 @@ def test_localize_action_times_covers_plan_week():
         keep_free=[PlanWindow(start=NAIVE_START, end=NAIVE_END)],
     )
 
-    _localize_action_times([plan], "America/Los_Angeles")
+    localize_action_times([plan], "America/Los_Angeles")
 
     assert plan.window_start.tzinfo == ZoneInfo("America/Los_Angeles")
     assert plan.window_end.tzinfo == ZoneInfo("America/Los_Angeles")

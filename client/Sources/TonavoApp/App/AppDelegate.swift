@@ -819,7 +819,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for action in actions {
                 guard self.accountGeneration == generation else { return }
                 do {
-                    let result = try await ActionsAPI.confirm(action, accessToken: accessToken)
+                    let result = try await ActionsAPI.confirm(
+                        action, accessToken: accessToken, timeZoneIdentifier: self.appState.effectiveTimeZoneIdentifier
+                    )
                     outcomes.append(ConversationOutcome(action: action, status: result.status, reason: result.reason, undo: result.undo))
                     if result.status == "applied" {
                         if let undo = result.undo { undone.append(undo) }
