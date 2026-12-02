@@ -61,14 +61,19 @@ enum CalendarViewMode: String, CaseIterable, Codable, Sendable {
         return URL(string: "https://calendar.google.com" + path) ?? URL(string: "https://calendar.google.com")!
     }
 
-    /// Which mode a resolved window most likely means, for inferring a mode
-    /// from a voice command's `focus_window` rather than a deliberate click
-    /// — mirrors the day/week/month grid thresholds the Dashboard
-    /// already used before this mode existed as explicit state.
-    static func inferred(from window: (start: Date, end: Date)) -> CalendarViewMode {
+    /// What to put on screen for a voice command's `focus_window`, as opposed
+    /// to a deliberate click on the Day/Week/Month control.
+    ///
+    /// A command never picks Day: "class on Tuesday" lands on one day, but the
+    /// week around it is the useful picture — the rest of the week is what
+    /// you were arranging it against. A single day is shown as its whole
+    /// week; a wider span keeps its own window, as a week up to two weeks and
+    /// a month beyond that. Day stays one click away.
+    static func shown(
+        for window: (start: Date, end: Date), calendar: Calendar = .current
+    ) -> (mode: CalendarViewMode, window: (start: Date, end: Date)) {
         let span = window.end.timeIntervalSince(window.start)
-        if span <= 86_400 { return .day }
-        if span <= 14 * 86_400 { return .week }
-        return .month
+        if span <= 86_400 { return (.week, CalendarViewMode.week.window(containing: window.start, calendar: calendar)) }
+        return (span <= 14 * 86_400 ? .week : .month, window)
     }
 }

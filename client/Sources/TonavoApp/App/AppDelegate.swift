@@ -671,8 +671,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let changedCalendar = message.actions.contains { $0.status == "applied" }
         if changedCalendar { calendarData.invalidate() }
         if let focusWindow = message.focusWindow {
-            let window = (focusWindow.start, focusWindow.end)
-            calendarData.show(start: window.0, end: window.1, mode: .inferred(from: window))
+            let shown = CalendarViewMode.shown(for: (focusWindow.start, focusWindow.end))
+            calendarData.show(start: shown.window.start, end: shown.window.end, mode: shown.mode)
         } else if changedCalendar {
             calendarData.show(start: appState.focusWindowStart, end: appState.focusWindowEnd, mode: appState.calendarViewMode)
         }

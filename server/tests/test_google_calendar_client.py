@@ -392,7 +392,7 @@ def test_list_events_reads_every_readable_calendar_and_tags_each_event():
         ]
     )
     client._list_events_for = MagicMock(
-        side_effect=lambda cal_id, start, end: (
+        side_effect=lambda cal_id, start, end, time_zone=None: (
             [{"id": "e_work", "start": {"dateTime": NOW.isoformat()}}] if cal_id == "work@example.com"
             else [{"id": "e_primary", "start": {"dateTime": LATER.isoformat()}}]
         )
@@ -420,7 +420,7 @@ def test_list_events_skips_a_calendar_whose_read_fails():
         ]
     )
     client._list_events_for = MagicMock(
-        side_effect=lambda cal_id, start, end: (
+        side_effect=lambda cal_id, start, end, time_zone=None: (
             [{"id": "e1", "start": {"dateTime": NOW.isoformat()}}]
             if cal_id == "primary"
             else (_ for _ in ()).throw(RuntimeError("permission denied"))

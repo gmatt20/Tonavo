@@ -32,19 +32,52 @@ struct CalendarViewModeTests {
         #expect(end == Self.utc.date(from: DateComponents(year: 2026, month: 12, day: 1))!)
     }
 
-    static let inferenceCases: [(span: TimeInterval, expected: CalendarViewMode)] = [
-        (43_200, .day),
-        (7 * 86_400, .week),
-        (30 * 86_400, .month),
-        (200 * 86_400, .month),
-    ]
+    static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.firstWeekday = 1 // Sunday
+        return calendar
+    }()
 
-    @Test(arguments: inferenceCases)
-    func inferredPicksTheSmallestModeThatFitsTheSpan(_ testCase: (span: TimeInterval, expected: CalendarViewMode)) {
-        let span = testCase.span
-        let expected = testCase.expected
-        let start = Date(timeIntervalSinceReferenceDate: 0)
-        let mode = CalendarViewMode.inferred(from: (start, start.addingTimeInterval(span)))
-        #expect(mode == expected)
+    private func date(_ day: Int, hour: Int = 0) -> Date {
+        Self.utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))!
+    }
+
+    @Test func aSingleDayCommandShowsItsWholeWeekNotTheDay() {
+        // Tuesday 8 Dec, 4–7 PM: the week is Sunday 6 to Sunday 13.
+        let shown = CalendarViewMode.shown(for: (date(8, hour: 16), date(8, hour: 19)), calendar: Self.utcCalendar)
+
+        #expect(shown.mode == .week)
+        #expect(shown.window.start == date(6))
+        #expect(shown.window.end == date(13))
+    }
+
+    @Test func aWholeDayAlsoShowsItsWeek() {
+        let shown = CalendarViewMode.shown(for: (date(8), date(9)), calendar: Self.utcCalendar)
+
+        #expect(shown.mode == .week)
+        #expect(shown.window.start == date(6))
+    }
+
+    @Test func aCommandNeverAsksForTheDayView() {
+        for span in stride(from: 3_600.0, through: 200 * 86_400, by: 11 * 3_600) {
+            let shown = CalendarViewMode.shown(for: (date(8), date(8).addingTimeInterval(span)), calendar: Self.utcCalendar)
+            #expect(shown.mode != .day)
+        }
+    }
+
+    @Test func aWeekSizedSpanKeepsItsOwnWindow() {
+        let shown = CalendarViewMode.shown(for: (date(8), date(15)), calendar: Self.utcCalendar)
+
+        #expect(shown.mode == .week)
+        #expect(shown.window.start == date(8))
+        #expect(shown.window.end == date(15))
+    }
+
+    @Test func aWideSpanIsAMonthAndKeepsItsWindow() {
+        let shown = CalendarViewMode.shown(for: (date(1), date(1).addingTimeInterval(30 * 86_400)), calendar: Self.utcCalendar)
+
+        #expect(shown.mode == .month)
+        #expect(shown.window.start == date(1))
     }
 }
