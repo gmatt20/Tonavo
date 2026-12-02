@@ -59,8 +59,10 @@ def _iso(value: datetime) -> str:
 # --- Expected-action constructors -----------------------------------------
 
 
-def update(event_id, *, new_start=None, new_end=None, color_id=None, scope=None) -> dict:
+def update(event_id, *, new_start=None, new_end=None, new_title=None, color_id=None, scope=None) -> dict:
     spec = {"type": "update_event", "event_id": event_id}
+    if new_title is not None:
+        spec["new_title"] = new_title
     if new_start is not None:
         spec["new_start"] = new_start
     if new_end is not None:
@@ -170,6 +172,13 @@ class Case:
     conversation: list[ConversationTurn] = field(default_factory=list)
 
 
+#: Push/pull/legs cycled Monday to Saturday at 4pm: one repeating event per title.
+_PUSH_PULL_LEGS = [
+    {"type": "create_event", "title": "Push", "start": at(MON, 16), "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=MO,TH"},
+    {"type": "create_event", "title": "Pull", "start": at(TUE, 16), "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=TU,FR"},
+    {"type": "create_event", "title": "Leg", "start": at(WED, 16), "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=WE,SA"},
+]
+
 CASES: list[Case] = [
     # Reading the calendar.
     Case("What do I have today?", [query(at(MON, 15), max_span_days=2)]),
@@ -203,6 +212,17 @@ CASES: list[Case] = [
     Case("Add a weekly review every Friday at 4pm.", [
         create("Weekly review", at(FRI, 16), recurrence="RRULE:FREQ=WEEKLY;BYDAY=FR")
     ]),
+    # A stated time is a fixed schedule — a repeating event, never a plan_week,
+    # which cannot hold an exact time and moved it to 2 PM. Push/pull/legs is a
+    # rotation, so it is one repeating event per title (see below); only the
+    # time, the days and the first word of each title are asserted.
+    Case("Schedule push pull legs days Monday through Saturday at 4pm for one hour.", _PUSH_PULL_LEGS),
+    Case("schedule push pull leg days monday through saturday 4pm", _PUSH_PULL_LEGS),
+    # A rotation is one repeating event per title, not a single combined title.
+    Case("Schedule gym Monday through Saturday at 4pm, rotating push, pull, legs, starting with push on Monday.", _PUSH_PULL_LEGS),
+    Case("Put gym on my calendar every weekday at 5pm.", [
+        {"type": "create_event", "start": at(MON, 17), "recurrence": "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"}
+    ]),
     Case("Schedule lunch with Sam next Tuesday at 12:30.", expect_ambiguous=True),
     Case("Block my afternoon tomorrow from 1 to 4 for deep work.", [block("Deep work", at(TUE, 13), at(TUE, 16))]),
     Case("Add a coffee break tomorrow at 3 for 30 minutes.", [create("Coffee break", at(TUE, 15), at(TUE, 15, 30))]),
@@ -222,6 +242,12 @@ CASES: list[Case] = [
     # Moving events.
     Case("Move my 3pm to Thursday at 3.", [update("evt_3pm_mon", new_start=at(THU, 15), new_end=at(THU, 16))]),
     Case("Move the design review to 2pm.", [update("evt_design_tue", new_start=at(TUE, 14), new_end=at(TUE, 15))]),
+    Case("Rename my dentist appointment to Dentist Cleaning.", [
+        update("evt_dentist_sat", new_title="Dentist Cleaning")
+    ]),
+    Case("Rename my standups to Daily Standup.", [
+        update(["series_standup", "evt_standup_mon", "evt_standup_wed"], new_title="Daily Standup", scope="series")
+    ]),
     Case("Reschedule my dentist to Friday at 2.", [update("evt_dentist_sat", new_start=at(FRI, 14), new_end=at(FRI, 15))]),
     Case("Move my lunch with Alex to 2pm.", [update("evt_lunch_wed", new_start=at(WED, 14), new_end=at(WED, 15))]),
     Case("Shift my gym on Tuesday an hour later.", [update("evt_gym_tue", new_start=at(TUE, 15), new_end=at(TUE, 16))]),

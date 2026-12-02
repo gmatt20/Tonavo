@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -19,7 +20,12 @@ from app.schemas.actions import (
     QuerySchedule,
     UpdateEvent,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+
+logger = logging.getLogger("tonavo")
+
+#: Tries per command when the model's reply cannot be used as it came.
+_MAX_ATTEMPTS = 2
 
 _SYSTEM_PROMPT = """# WHO YOU ARE
 You're Tonavo — a sharp, warm assistant who lives inside the user's calendar, the kind
@@ -70,9 +76,15 @@ Rules:
   address. If you have only a name and no email anywhere, ask for the email
   instead of adding a guest with a made-up one. Set location for a place the
   user names, and description for notes or an agenda they dictate.
-- update_event changes an existing event: set new_start/new_end to reschedule and/or
-  color_id to recolor. Only include the fields that are actually changing — when
-  only recoloring, don't also set new_start/new_end, or you'll move it too.
+- update_event changes an existing event: set new_start/new_end to reschedule,
+  new_title to rename, and/or color_id to recolor. Only include the fields that are
+  actually changing — when only renaming or recoloring, don't also set
+  new_start/new_end, or you'll move it too. With scope="series" a rename applies to
+  every occurrence.
+- Never tell the user something changed unless one of your actions makes that change.
+  If they ask for something no action can do, say so plainly in "reply" and offer the
+  closest thing you can do. A confident reply over an empty or unrelated actions list
+  is a lie the user will only discover on their calendar.
 - Each event in the calendar context carries `calendarId`/`calendarSummary` naming
   the calendar it lives on. Use it to tell apart same-titled events across
   calendars ("the work standup" vs a personal one). You never need to set a
@@ -208,6 +220,14 @@ create_event with the first matching day's time — never one action per day:
 - "every day" -> "RRULE:FREQ=DAILY"
 Bound a single week with ";COUNT=5"; leave it open-ended when they say "every"/"always."
 
+A rotation — different things on different days, repeating ("push on Monday, pull on
+Tuesday, legs on Wednesday, then the same again") — is one repeating create_event per
+distinct title, each with the weekdays that title lands on and its own first day, never
+one event with a combined title like "Push Pull Leg Split". Monday through Saturday
+cycling push, pull, legs is Push Day on MO,TH, Pull Day on TU,FR and Leg Day on WE,SA.
+To turn an existing combined series into a rotation, delete that series
+(delete_event, scope="series") and create one repeating event per title.
+
 When the user states a TOTAL amount of time they need to complete ("twenty four hours
 this month," "10 hours total") via a recurring pattern, that total is a hard budget,
 not a hint — never just repeat the pattern across the whole stated date range. Divide
@@ -272,32 +292,53 @@ class ClaudeIntentParser(IntentParser):
             f"Current transcript: {transcript}"
         )
 
-        response = await self._client.messages.create(
-            model=settings.intent_model,
-            max_tokens=1024,
-            system=[{"type": "text", "text": _SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
-            tools=[_TOOL],
-            tool_choice={"type": "tool", "name": "submit_actions"},
-            messages=[{"role": "user", "content": user_content}],
-        )
-
-        usage = getattr(response, "usage", None)
-        self.last_usage = (
-            {
-                "input_tokens": getattr(usage, "input_tokens", 0) or 0,
-                "output_tokens": getattr(usage, "output_tokens", 0) or 0,
-                "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
-                "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
-            }
-            if usage is not None
-            else None
-        )
-
-        tool_use = next(b for b in response.content if b.type == "tool_use")
-        parsed = _ActionsInput.model_validate(tool_use.input)
+        # About one call in a few hundred comes back with an unusable action
+        # list — a date with a stray colon, say. Asking again almost always
+        # fixes it, and costs nothing on every call that was fine.
+        usage: dict[str, int] | None = None
+        for attempt in range(_MAX_ATTEMPTS):
+            response = await self._client.messages.create(
+                model=settings.intent_model,
+                max_tokens=1024,
+                system=[{"type": "text", "text": _SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
+                tools=[_TOOL],
+                tool_choice={"type": "tool", "name": "submit_actions"},
+                messages=[{"role": "user", "content": user_content}],
+            )
+            usage = _add_usage(usage, _usage_counts(response))
+            try:
+                tool_use = next(b for b in response.content if b.type == "tool_use")
+                parsed = _ActionsInput.model_validate(tool_use.input)
+                break
+            except (ValidationError, StopIteration):
+                logger.warning("Model returned an unusable action list (attempt %d of %d)", attempt + 1, _MAX_ATTEMPTS)
+                if attempt == _MAX_ATTEMPTS - 1:
+                    raise
+        self.last_usage = usage
         localize_action_times(parsed.actions, user_timezone)
         reply = parsed.reply or _fallback_reply(parsed.actions)
         return IntentResult(transcript=transcript, actions=parsed.actions, reply=reply, usage=self.last_usage)
+
+
+def _usage_counts(response) -> dict[str, int] | None:
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return None
+    return {
+        "input_tokens": getattr(usage, "input_tokens", 0) or 0,
+        "output_tokens": getattr(usage, "output_tokens", 0) or 0,
+        "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
+        "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+    }
+
+
+def _add_usage(total: dict[str, int] | None, more: dict[str, int] | None) -> dict[str, int] | None:
+    """A retried command is billed for every attempt, so its usage is the sum."""
+    if more is None:
+        return total
+    if total is None:
+        return dict(more)
+    return {key: total[key] + more[key] for key in total}
 
 
 def _resolve_zone(user_timezone: str) -> ZoneInfo:

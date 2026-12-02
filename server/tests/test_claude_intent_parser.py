@@ -278,3 +278,75 @@ async def test_parse_localizes_naive_timestamps_from_the_model_before_returning(
 
     assert result.actions[0].event.start.tzinfo == ZoneInfo("America/Los_Angeles")
     assert result.actions[0].event.end.tzinfo == ZoneInfo("America/Los_Angeles")
+
+
+# --- the model's own mistakes -------------------------------------------------
+
+_GOOD = {"actions": [], "reply": "Nothing to do."}
+# A real failure: a stray colon where a date and time should be separated.
+_BAD_DATE = {
+    "actions": [{
+        "type": "create_event", "confidence": 0.9,
+        "event": {"title": "Coffee", "start": "2026-11-19:16:00:00-08:00", "end": "2026-11-19T17:00:00-08:00"},
+    }],
+    "reply": "Booked.",
+}
+
+
+def _reply(tool_input, input_tokens=100):
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", input=tool_input)],
+        usage=SimpleNamespace(input_tokens=input_tokens, output_tokens=10),
+    )
+
+
+def _parser_replying(*replies):
+    parser = ClaudeIntentParser()
+    parser._client = MagicMock()
+    parser._client.messages.create = AsyncMock(side_effect=list(replies))
+    return parser
+
+
+async def test_an_unusable_reply_is_asked_for_again():
+    parser = _parser_replying(_reply(_BAD_DATE), _reply(_GOOD))
+
+    result = await parser.parse("Book coffee", {"events": []}, "UTC")
+
+    assert result.reply == "Nothing to do."
+    assert parser._client.messages.create.await_count == 2
+
+
+async def test_a_good_reply_is_not_asked_for_twice():
+    parser = _parser_replying(_reply(_GOOD))
+
+    await parser.parse("Book coffee", {"events": []}, "UTC")
+
+    assert parser._client.messages.create.await_count == 1
+
+
+async def test_it_gives_up_after_the_second_unusable_reply():
+    from pydantic import ValidationError
+    import pytest
+
+    parser = _parser_replying(_reply(_BAD_DATE), _reply(_BAD_DATE))
+
+    with pytest.raises(ValidationError):
+        await parser.parse("Book coffee", {"events": []}, "UTC")
+
+    assert parser._client.messages.create.await_count == 2
+
+
+async def test_a_retried_command_is_billed_for_both_attempts():
+    parser = _parser_replying(_reply(_BAD_DATE, input_tokens=100), _reply(_GOOD, input_tokens=120))
+
+    result = await parser.parse("Book coffee", {"events": []}, "UTC")
+
+    assert result.usage["input_tokens"] == 220
+    assert result.usage["output_tokens"] == 20
+
+
+def test_the_model_can_ask_for_a_rename():
+    # Regression: update_event had no title field, so "rename it" had no action
+    # to express it — and the model said it had done it anyway.
+    schema = str(_TOOL["input_schema"])
+    assert "new_title" in schema

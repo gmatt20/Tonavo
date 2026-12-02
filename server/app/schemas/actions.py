@@ -85,8 +85,8 @@ class CreateEvent(ActionBase):
 
 
 class UpdateEvent(ActionBase):
-    """Reschedule, recolor, or both — new_start/new_end and color_id are each
-    optional so a pure recolor doesn't require a time change.
+    """Reschedule, rename, recolor, or any mix — every change is optional, so a
+    pure rename or recolor doesn't require a time change.
     """
 
     type: Literal[ActionType.UPDATE_EVENT] = ActionType.UPDATE_EVENT
@@ -99,6 +99,11 @@ class UpdateEvent(ActionBase):
     )
     new_start: datetime | None = None
     new_end: datetime | None = None
+    new_title: str | None = Field(
+        default=None,
+        description="Rename the event — or the whole series with scope \"series\". Leave unset when "
+        "the title is not changing.",
+    )
     color_id: str | None = None
     is_destructive: Literal[False] = False
 

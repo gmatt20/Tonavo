@@ -625,3 +625,49 @@ def test_events_are_read_in_the_calendars_own_zone_when_no_zone_is_given():
     client._list_events_for("primary", NOW, LATER)
 
     assert "timeZone" not in service.events().list.call_args.kwargs
+
+
+# --- renaming ----------------------------------------------------------------
+
+
+def test_apply_update_event_renames_without_touching_the_time():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "summary": "Gym: Push Pull Leg Split",
+        "start": {"dateTime": NOW.isoformat()},
+        "end": {"dateTime": LATER.isoformat()},
+    }
+
+    result = client.apply(UpdateEvent(confidence=0.9, event_id="evt_1", new_title="Push Day"))
+
+    assert service.events().patch.call_args.kwargs["body"] == {"summary": "Push Day"}
+    assert result["undo"] == {
+        "type": "update_event", "event_id": "evt_1", "calendar_id": "primary", "new_title": "Gym: Push Pull Leg Split",
+    }
+
+
+def test_undoing_a_rename_puts_the_old_title_back_and_can_be_redone():
+    client, service = _client_with_mock_service()
+    service.events().get().execute.return_value = {
+        "summary": "Push Day",
+        "start": {"dateTime": NOW.isoformat()},
+    }
+
+    result = client.undo(UndoUpdateEvent(event_id="evt_1", new_title="Gym: Push Pull Leg Split"))
+
+    assert service.events().patch.call_args.kwargs["body"] == {"summary": "Gym: Push Pull Leg Split"}
+    assert result["undo"]["new_title"] == "Push Day"
+
+
+def test_a_rename_on_a_series_patches_the_series_master():
+    # The validator points a series-scoped action at the master id; the write
+    # is then an ordinary patch of that event, which renames every occurrence.
+    from app.validator import ActionValidator
+
+    action = UpdateEvent(confidence=0.9, event_id="occurrence_1", scope="series", new_title="Daily Standup")
+    events = [{"id": "occurrence_1", "recurringEventId": "master_1", "calendarId": "primary"}]
+
+    result = ActionValidator().validate(action, {"occurrence_1", "master_1"}, events)
+
+    assert result.action.event_id == "master_1"
+    assert result.action.new_title == "Daily Standup"

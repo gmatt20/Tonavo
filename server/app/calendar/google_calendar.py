@@ -320,6 +320,8 @@ class GoogleCalendarClient:
                     patch_body["end"] = {"dateTime": action.new_end.isoformat()}
                     if zone := _time_zone_name(action.new_end):
                         patch_body["end"]["timeZone"] = zone
+                if action.new_title is not None:
+                    patch_body["summary"] = action.new_title
                 if action.color_id is not None:
                     patch_body["colorId"] = action.color_id
 
@@ -334,6 +336,8 @@ class GoogleCalendarClient:
                     undo["new_start"] = before["start"]["dateTime"]
                 if action.new_end is not None:
                     undo["new_end"] = before["end"]["dateTime"]
+                if action.new_title is not None:
+                    undo["new_title"] = before.get("summary", "")
                 if action.color_id is not None:
                     undo["color_id"] = before.get("colorId")
                 return {"undo": undo}
@@ -400,6 +404,7 @@ class GoogleCalendarClient:
                         calendar_id=action.calendar_id,
                         new_start=action.new_start,
                         new_end=action.new_end,
+                        new_title=action.new_title,
                         color_id=action.color_id,
                     )
                 )

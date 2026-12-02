@@ -30,6 +30,7 @@ class UndoUpdateEvent(BaseModel):
     calendar_id: str = "primary"
     new_start: datetime | None = None
     new_end: datetime | None = None
+    new_title: str | None = None
     color_id: str | None = None
 
 

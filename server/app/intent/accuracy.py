@@ -162,6 +162,8 @@ def _matches_update(spec: dict, action: UpdateEvent) -> bool:
     if "new_end" in spec and action.new_end is not None:
         if not _time_matches(spec["new_end"], action.new_end):
             return False
+    if "new_title" in spec and not _text_matches(spec["new_title"], action.new_title):
+        return False
     if "color_id" in spec:
         wanted = spec["color_id"]
         if wanted == "any":
