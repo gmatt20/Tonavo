@@ -627,7 +627,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await self.present(message)
             } catch {
                 guard self.accountGeneration == generation else { return }
-                let failure = "Couldn't reach the Tonavo server."
+                var failure = "Couldn't reach the Tonavo server."
+                if case ServerAPIError.refused(let reason) = error { failure = reason }
                 self.overlay.model.state = .error(failure)
                 await self.persistHistoryEntry(
                     transcript: text, summary: failure, isError: true, undo: [], conversationID: conversationID
@@ -657,6 +658,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.candidateSlots = appState.highlightedSlots
         appState.proposedBlocks = message.plannedBlocks
         overlay.model.proposedBlocks = appState.proposedBlocks
+        overlay.model.usageNote = message.usageWarning
 
         await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
         // No speakIfEnabled call here: when speech was requested, the server

@@ -343,6 +343,7 @@ struct OverlayView: View {
         switch model.state {
         case .listening: "Speak naturally. I'm here."
         case .compose: overlayComposeCopy(hasContext: model.hasConversationContext, shortcutTitle: model.shortcut.title).subtitle
+        case .result: model.usageNote
         default: nil
         }
     }

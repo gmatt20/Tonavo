@@ -45,6 +45,8 @@ final class OverlayModel: ObservableObject {
     /// overlay as an accept/adjust affordance and painted as ghost blocks on
     /// the Dashboard behind it. Empty except right after a plan is proposed.
     @Published var proposedBlocks: [ProposedBlockDTO] = []
+    /// A heads-up that an allowance is nearly spent, shown under the result.
+    @Published var usageNote: String?
     /// The user's own timezone, so a slot shows the time they'd actually
     /// turn up at. Mirrors `AppState.effectiveTimeZoneIdentifier`, which
     /// may be an explicit Settings override rather than the system zone.

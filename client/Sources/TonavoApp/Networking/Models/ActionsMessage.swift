@@ -26,6 +26,9 @@ struct ActionsMessage: Decodable {
     /// Concrete blocks the planner proposed for a plan_week command — drawn
     /// as ghost blocks until the user accepts or dismisses the plan.
     let proposedBlocks: [ProposedBlockDTO]?
+    /// Present only when the user is close to the end of an allowance — "2
+    /// voice commands left today." — so a limit never arrives as a surprise.
+    let usageWarning: String?
 
     /// Every block of a proposed plan, wherever the server put it. The server
     /// attaches them to the plan_week action that produced them; the top-level
@@ -40,5 +43,6 @@ struct ActionsMessage: Decodable {
         case focusWindow = "focus_window"
         case speechAudioBase64 = "speech_audio_base64"
         case proposedBlocks = "proposed_blocks"
+        case usageWarning = "usage_warning"
     }
 }

@@ -42,7 +42,7 @@ enum TextCommandAPI {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw ServerAPIError.requestFailed(status: (response as? HTTPURLResponse)?.statusCode ?? -1)
+            throw ServerAPIError.failure(status: (response as? HTTPURLResponse)?.statusCode ?? -1, body: data)
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601 // ActionsMessage.focusWindow carries real Date fields.
