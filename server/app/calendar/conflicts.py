@@ -155,9 +155,10 @@ def describe_clashes(
     """A reason the user can actually act on — what they are already
     committed to, at what time, so they can confirm or say "move it".
 
-    Deliberately reports how many occurrences *do* clash rather than "N of
-    M": expansion stops at the last fetched event, so a total would count
-    occurrences that were never actually checked.
+    A repeating event is described by the days it clashes on ("on Tuesdays,
+    starting Dec 8"), never by a count: how many occurrences were checked is
+    an accident of how far ahead the calendar was read, so "2 clash" would
+    be a number the user cannot see or check, and wrong the week after.
     """
     first = clashes[0]
     title = first.get("summary") or "an existing event"
@@ -173,13 +174,9 @@ def describe_clashes(
 
     if recurring:
         if clashing_occurrences == 1:
-            return (
-                f"1 occurrence clashes with “{title}”{when} on {_day(first)}."
-                + nudge
-            )
+            return f"That clashes with “{title}”{when} on {_day(first)}." + nudge
         return (
-            f"{clashing_occurrences} occurrences clash with events already on your "
-            f"calendar — the first is “{title}”{when} on {_day(first)}."
+            f"That clashes with “{title}”{when} on {_weekdays(clashes)}, starting {_day(first)}."
             + nudge
         )
 
@@ -198,6 +195,20 @@ def describe_clashes(
         f"That overlaps “{title}”{when} and {others} other {plural} "
         "already on your calendar." + nudge
     )
+
+
+def _weekdays(clashes: list[dict]) -> str:
+    """The weekdays the clashing events fall on, as "Tuesdays" or
+    "Tuesdays and Thursdays", in the order they first come up.
+    """
+    names: list[str] = []
+    for event in clashes:
+        interval = event_interval(event)
+        if interval and (name := interval[0].strftime("%A") + "s") not in names:
+            names.append(name)
+    if not names:
+        return "several days"
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _day(event: dict) -> str:

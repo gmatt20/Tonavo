@@ -211,7 +211,7 @@ def test_a_clash_on_a_later_occurrence_is_caught_not_just_the_first():
     assert result.status == ValidationStatus.NEEDS_CONFIRMATION
 
 
-def test_the_reason_says_how_many_occurrences_clash():
+def test_the_reason_names_the_clash_without_counting_occurrences():
     third_week = NOW + timedelta(weeks=2)
     action = CreateEvent(confidence=0.95, event=_recurring())
     result = ActionValidator().validate(
@@ -219,9 +219,10 @@ def test_the_reason_says_how_many_occurrences_clash():
         existing_event_ids={"evt_1"},
         events=[_existing("evt_1", start=third_week, end=third_week + timedelta(hours=1))],
     )
-    assert "1 occurrence clashes" in result.reason
+    assert result.reason.startswith("That clashes with")
     # Never claims a total: occurrences past the last fetched event are
-    # not checked, so a denominator would be asserting more than we know.
+    # not checked, so a count would be asserting more than we know.
+    assert "occurrence" not in result.reason
     assert " of " not in result.reason
 
 

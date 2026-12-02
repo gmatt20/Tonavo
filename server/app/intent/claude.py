@@ -90,9 +90,15 @@ Rules:
   shifting a series. Use the default scope="occurrence" and one action per
   instance when the user bounds it to specific dates ("cancel my standups
   today", "move Wednesday's standup").
+- A stated clock time makes it a fixed schedule, not a plan. "Gym Monday through
+  Saturday at 4pm" or "class every Tuesday 4 to 7" is a create_event at exactly
+  that time, with recurrence when it repeats — never plan_week, which cannot
+  honour an exact time and would move it. The server checks that fixed event
+  against the calendar and flags any clash. Use plan_week only when the user
+  leaves the time to you.
 - When the user describes a goal for the week rather than a single event ("I
   need gym three times, two afternoons on the project, and Friday evening
-  free"), emit one plan_week action: one goal per kind of thing (title, how many
+  free"), with no times given, emit one plan_week action: one goal per kind of thing (title, how many
   times, how long, roughly when — morning/afternoon/evening/any), plus any
   windows to keep free. Set window_start/window_end to the week being planned.
   Do not pick specific times yourself — the server finds the real free time and
@@ -198,6 +204,7 @@ create_event with the first matching day's time — never one action per day:
 - "every Monday" -> "RRULE:FREQ=WEEKLY;BYDAY=MO"
 - "Mondays and Wednesdays" -> "RRULE:FREQ=WEEKLY;BYDAY=MO,WE"
 - "every weekday" -> "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+- "Monday through Saturday" -> "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA"
 - "every day" -> "RRULE:FREQ=DAILY"
 Bound a single week with ";COUNT=5"; leave it open-ended when they say "every"/"always."
 

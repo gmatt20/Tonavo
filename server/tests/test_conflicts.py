@@ -157,12 +157,44 @@ def test_an_unparseable_rule_falls_back_to_the_single_instance():
     assert occurrences == [(BASE, BASE + timedelta(hours=1))]
 
 
-def test_several_clashing_occurrences_read_as_a_count_not_a_fraction():
-    existing = [_event("a", BASE, BASE + timedelta(hours=1), summary="Dentist")]
-    reason = describe_clashes(existing, clashing_occurrences=3, recurring=True)
-    assert "3 occurrences clash" in reason
-    assert "Dentist" in reason
+def test_a_repeating_clash_names_the_days_not_a_count():
+    # Regression: "2 occurrences clash" counted weeks inside an invisible
+    # look-ahead window, so a user who could see one Class on screen was told
+    # about two.
+    tuesday = BASE + timedelta(days=(1 - BASE.weekday()) % 7)
+    existing = [
+        _event("a", tuesday, tuesday + timedelta(hours=3), summary="Class"),
+        _event("b", tuesday + timedelta(days=7), tuesday + timedelta(days=7, hours=3), summary="Class"),
+    ]
+
+    reason = describe_clashes(existing, clashing_occurrences=2, recurring=True)
+
+    assert "“Class”" in reason
+    assert "on Tuesdays, starting" in reason
+    assert "occurrences" not in reason
     assert " of " not in reason
+
+
+def test_clashes_on_several_weekdays_are_listed_once_each():
+    monday = BASE + timedelta(days=(0 - BASE.weekday()) % 7)
+    existing = [
+        _event("a", monday, monday + timedelta(hours=1), summary="Standup"),
+        _event("b", monday + timedelta(days=2), monday + timedelta(days=2, hours=1), summary="Standup"),
+        _event("c", monday + timedelta(days=7), monday + timedelta(days=7, hours=1), summary="Standup"),
+    ]
+
+    reason = describe_clashes(existing, clashing_occurrences=3, recurring=True)
+
+    assert "on Mondays and Wednesdays, starting" in reason
+
+
+def test_a_single_repeating_clash_names_its_day():
+    existing = [_event("a", BASE, BASE + timedelta(hours=1), summary="Dentist")]
+
+    reason = describe_clashes(existing, clashing_occurrences=1, recurring=True)
+
+    assert reason.startswith("That clashes with “Dentist”")
+    assert "starting" not in reason
 
 
 # --- Fixed vs negotiable --------------------------------------------------
