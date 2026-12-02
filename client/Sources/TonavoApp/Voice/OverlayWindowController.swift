@@ -36,7 +36,7 @@ final class OverlayWindowController {
     private let defaultHeight: CGFloat = 100 + 2 * OverlayView.shadowInset
     /// Caps how far the panel grows — like Siri's result card, it makes room
     /// for real content without taking over the screen. Raised for the
-    /// card layout: the header, a transcript card and a confirm row can all
+    /// card layout: the header, a list of blocks and a confirm row can all
     /// be on screen at once, and a conflict explanation runs several lines.
     /// Too low a cap clips the reply no matter what the text view allows.
     private let maxHeight: CGFloat = 420 + 2 * OverlayView.shadowInset

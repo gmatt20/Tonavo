@@ -4,6 +4,8 @@ import Foundation
 final class OverlayModel: ObservableObject {
     @Published var shortcut: VoiceShortcut = .rightOption
     @Published var state: OverlayState = .idle
+    /// What the user said or typed for the command in progress. Not shown —
+    /// the journal records it — because speech arrives in cut-off pieces.
     @Published var transcript: String = ""
     /// Whether Tonavo is still holding earlier turns of this conversation —
     /// what makes the compose state read as "Paused" rather than a fresh start.

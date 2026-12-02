@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isChangingAccount = false
     private var accountGeneration = UUID()
     private var session: VoiceSessionClient?
+    /// The "You said" text for the voice session in progress, across its pauses.
+    private var transcriptSoFar = TranscriptAccumulator()
     private var conversation = WidgetConversation()
     /// Which `appState.history` entry the overlay's own inline Undo button
     /// currently corresponds to — `nil` whenever the overlay isn't showing
@@ -392,10 +394,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.onConnected = { [weak self, weak client] in
             Task { @MainActor in await self?.startMic(for: client) }
         }
-        client.onTranscript = { [weak self, weak client] text, _ in
+        transcriptSoFar = TranscriptAccumulator()
+        client.onTranscript = { [weak self, weak client] text, isFinal in
             Task { @MainActor in
                 guard let self, let client, client === self.session else { return }
-                self.overlay.model.transcript = text
+                self.transcriptSoFar.receive(text, isFinal: isFinal)
+                self.overlay.model.transcript = self.transcriptSoFar.text
             }
         }
         client.onStatus = { [weak self, weak client] message in

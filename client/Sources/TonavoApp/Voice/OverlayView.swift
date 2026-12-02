@@ -54,9 +54,6 @@ struct OverlayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if showsTranscript {
-                transcriptCard
-            }
             if !model.proposedBlocks.isEmpty {
                 PlanBlockList(blocks: model.proposedBlocks, timeZone: slotTimeZone, onRemove: onRemoveBlock)
             }
@@ -208,42 +205,6 @@ struct OverlayView: View {
         if showsInput, !isListeningOrConnecting { isInputFocused = true }
     }
 
-    // MARK: - What you said
-
-    private var showsTranscript: Bool {
-        overlayShowsTranscript(
-            state: model.state,
-            hasPendingConfirmations: !model.pendingConfirmations.isEmpty,
-            transcript: model.transcript
-        )
-    }
-
-    private var transcriptCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("You said")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary.opacity(0.45))
-                Text(model.transcript)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textPrimary.opacity(0.85))
-                    .lineLimit(1...4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-
-            if model.state == .listening {
-                Text("Microphone active")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.textPrimary.opacity(0.45))
-            }
-        }
-        .transition(.opacity)
-    }
-
     // MARK: - Openings to pick from
 
     /// These are real computed openings, not the model's guesses, so they
@@ -358,25 +319,6 @@ func overlayComposeCopy(hasContext: Bool, shortcutTitle: String) -> (title: Stri
         : ("What can I do for you?", "Type below, or press \(shortcutTitle) to talk.")
 }
 
-/// Whether the "you said" card should stay up. Kept at file scope, separate
-/// from the view, so the rule is directly testable: visible while listening or
-/// working, and on a result that was held back for confirmation or asked a
-/// question — but not on a clean answer (where the answer is the content) or
-/// an error.
-func overlayShowsTranscript(
-    state: OverlayState, hasPendingConfirmations: Bool, transcript: String
-) -> Bool {
-    guard !transcript.isEmpty else { return false }
-    switch state {
-    case .result(let summary, _):
-        return hasPendingConfirmations || summary.contains("?")
-    case .error:
-        return false
-    default:
-        return true
-    }
-}
-
 /// "Today" and "Tomorrow" rather than a full date — openings are nearly
 /// always same-day, where the weekday and month are the part the reader
 /// already knows. Anything further out states the date properly.
@@ -443,7 +385,6 @@ private struct OverlayActionStyle: ButtonStyle {
         model: {
             let m = OverlayModel()
             m.state = .listening
-            m.transcript = "Move my 3pm to Thursday and block focus time Friday morning"
             return m
         }(),
         onDismiss: {},
@@ -458,7 +399,6 @@ private struct OverlayActionStyle: ButtonStyle {
         model: {
             let m = OverlayModel()
             m.state = .result(summary: "Done", undoable: true)
-            m.transcript = "Move my 3pm to Thursday"
             m.pendingUndo = [["type": .string("update_event")]]
             return m
         }(),
@@ -478,7 +418,6 @@ private struct OverlayActionStyle: ButtonStyle {
                     + "Nothing's booked yet — confirm if you want it anyway.",
                 undoable: false
             )
-            m.transcript = "Schedule a pizza party at 7"
             m.pendingConfirmations = [["type": .string("create_event")]]
             return m
         }(),
@@ -494,7 +433,6 @@ private struct OverlayActionStyle: ButtonStyle {
         model: {
             let m = OverlayModel()
             m.state = .result(summary: "I found two openings for your study session.", undoable: false)
-            m.transcript = "When am I free for a couple hours this week?"
             let calendar = Calendar.current
             m.candidateSlots = [
                 CandidateSlotDTO(
