@@ -303,3 +303,20 @@ def test_only_the_goal_that_did_not_fit_is_reported():
 
     assert [block.title for block in result.blocks] == ["Gym"]
     assert [goal.title for goal in result.unplaced] == ["Guitar"]
+
+
+def test_a_week_already_under_way_is_planned_in_the_users_own_days():
+    # Regression: with "now" in UTC (as the server has it) and a window that
+    # began earlier this week, days were built in UTC, so "afternoon" blocks
+    # for a Pacific user landed at 6 AM.
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+
+    pacific = ZoneInfo("America/Los_Angeles")
+    monday = datetime(2026, 11, 16, tzinfo=pacific)
+    now_utc = datetime(2026, 11, 16, 17, 0, tzinfo=timezone.utc)  # 9 AM Pacific
+
+    result = plan_goals(monday, monday + timedelta(days=7), [BlockGoal("Study", 3, 120, "afternoon")],
+                        events=[], now=now_utc)
+
+    assert [b.start.astimezone(pacific).hour for b in result.blocks] == [14, 14, 14]

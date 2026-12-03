@@ -69,6 +69,10 @@ class BlockGoal:
     time_of_day: str = "any"
     #: Optional day restrictions, RRULE style ("MO", "WE", ...). None = any day.
     preferred_days: tuple[str, ...] | None = None
+    #: An explicit window in hours ("between 12 and 6" is 12.0, 18.0), which
+    #: wins over time_of_day's buckets when given.
+    earliest: float | None = None
+    latest: float | None = None
 
 
 @dataclass(frozen=True)
@@ -150,7 +154,7 @@ def plan_goals(
             if remaining <= 0:
                 break
             range_start, range_end = _time_range(
-                day, goal.time_of_day, window_start, window_end, now
+                day, goal.time_of_day, window_start, window_end, now, goal.earliest, goal.latest
             )
             slot = _best_slot(day, range_start, range_end, sorted(busy + placed), duration, anchor_minutes, buffer)
             if slot is None:
@@ -180,7 +184,9 @@ def _candidate_days(
     preferred_days: tuple[str, ...] | None,
 ) -> list[datetime]:
     """One midnight-anchored datetime per eligible day in the window."""
-    day = max(window_start, now).replace(hour=0, minute=0, second=0, microsecond=0)
+    # Days are the user's days: read "now" in the window's own zone, or a UTC
+    # "now" turns every day into a UTC day and "afternoon" lands at dawn.
+    day = max(window_start, now.astimezone(window_start.tzinfo)).replace(hour=0, minute=0, second=0, microsecond=0)
     allowed = None
     if preferred_days:
         allowed = {_WEEKDAY[name.upper()] for name in preferred_days if name.upper() in _WEEKDAY}
@@ -198,8 +204,12 @@ def _time_range(
     window_start: datetime,
     window_end: datetime,
     now: datetime,
+    earliest: float | None = None,
+    latest: float | None = None,
 ) -> tuple[datetime, datetime]:
     start_hour, end_hour = _TIME_OF_DAY_HOURS.get(time_of_day, _TIME_OF_DAY_HOURS["any"])
+    start_hour = earliest if earliest is not None else start_hour
+    end_hour = latest if latest is not None else end_hour
     return (
         max(day + timedelta(hours=start_hour), window_start, now),
         min(day + timedelta(hours=end_hour), window_end),
@@ -226,7 +236,10 @@ def _anchors(goals: list[BlockGoal]) -> list[int]:
     open_ended = [i for i, goal in enumerate(goals) if goal.time_of_day not in _ANCHOR_MINUTES]
     anchors: list[int] = []
     for i, goal in enumerate(goals):
-        if goal.time_of_day in _ANCHOR_MINUTES:
+        if goal.earliest is not None:
+            # An explicit window: aim for its start, so blocks sit early in it.
+            anchors.append(round(goal.earliest * 60))
+        elif goal.time_of_day in _ANCHOR_MINUTES:
             anchors.append(_ANCHOR_MINUTES[goal.time_of_day])
         elif len(open_ended) == 1:
             anchors.append(_SPREAD_ALONE)
