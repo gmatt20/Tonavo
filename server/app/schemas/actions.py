@@ -11,11 +11,12 @@ matching event using the calendar context it was given — safer than a single
 destructive-confirmation independently.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 
 class ActionType(str, Enum):
@@ -105,6 +106,18 @@ class UpdateEvent(ActionBase):
         "the title is not changing.",
     )
     color_id: str | None = None
+    # Set only by the agent's tools and by undo, never by the one-shot model:
+    # every field in its schema changes how it answers, so these stay out of it.
+    new_location: SkipJsonSchema[str | None] = None
+    new_description: SkipJsonSchema[str | None] = None
+    #: The full guest list after the change, not a delta.
+    new_attendees: SkipJsonSchema[list[Attendee] | None] = None
+    #: A replacement RRULE ("RRULE:FREQ=WEEKLY;BYDAY=FR"); on a one-off event it
+    #: makes it repeat, and "" makes a repeating event one-off again (undo).
+    new_recurrence: SkipJsonSchema[str | None] = None
+    #: New dates for an all-day event (end exclusive, as Google stores it).
+    new_start_date: SkipJsonSchema[date | None] = None
+    new_end_date: SkipJsonSchema[date | None] = None
     is_destructive: Literal[False] = False
 
 

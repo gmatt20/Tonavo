@@ -32,6 +32,12 @@ class UndoUpdateEvent(BaseModel):
     new_end: datetime | None = None
     new_title: str | None = None
     color_id: str | None = None
+    new_location: str | None = None
+    new_description: str | None = None
+    new_attendees: list[dict] | None = None
+    new_recurrence: str | None = None
+    new_start_date: str | None = None
+    new_end_date: str | None = None
 
 
 class UndoRestoreEvent(BaseModel):

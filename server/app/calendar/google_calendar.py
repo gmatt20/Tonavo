@@ -5,9 +5,10 @@ write applied actions, and support one-step undo by remembering the inverse op.
 import asyncio
 import json
 import logging
+import re
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -117,6 +118,61 @@ def _event_body(details: EventDetails, fallback_zone: str | None = None) -> dict
     if details.description:
         body["description"] = details.description
     return body
+
+
+_WEEKDAY_CODES = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+
+
+def _rule_of(recurrence: list[str]) -> str | None:
+    return next((line for line in recurrence if line.startswith("RRULE:")), None)
+
+
+def _with_rule(recurrence: list[str], rule: str) -> list[str]:
+    """The series' recurrence lines with its RRULE replaced and exceptions kept."""
+    return [rule] + [line for line in recurrence if not line.startswith("RRULE:")]
+
+
+def _shifted_rule(series: dict, new_start: datetime | None) -> str | None:
+    """The repeat rule a weekly series needs after its start moves to another weekday.
+
+    A series' start always counts as an occurrence, so moving only the start
+    of a Saturday series to a Friday leaves one Friday and every Saturday —
+    the move would quietly do the wrong thing. Shifting the BYDAY days by the
+    same number of weekdays keeps "every Saturday" meaning "every Friday".
+    """
+    rule = _rule_of(series.get("recurrence") or [])
+    old = (series.get("start") or {}).get("dateTime")
+    if not rule or not old or new_start is None or "FREQ=WEEKLY" not in rule or "BYDAY=" not in rule:
+        return None
+    old_start = datetime.fromisoformat(old)
+    zone = new_start.tzinfo
+    shift = (new_start.astimezone(zone).weekday() - old_start.astimezone(zone).weekday()) % 7
+    if shift == 0:
+        return None
+
+    def shifted(match: re.Match) -> str:
+        days = [_WEEKDAY_CODES[(_WEEKDAY_CODES.index(code) + shift) % 7] for code in match.group(1).split(",")
+                if code in _WEEKDAY_CODES]
+        return "BYDAY=" + ",".join(sorted(days, key=_WEEKDAY_CODES.index))
+
+    return re.sub(r"BYDAY=([A-Z,]+)", shifted, rule)
+
+
+def _aligned_start(series: dict, rule: str) -> tuple[datetime, datetime] | None:
+    """The series' start moved forward to its first day under `rule`, if it isn't on one."""
+    days = re.search(r"BYDAY=([A-Z,]+)", rule)
+    start, end = (series.get("start") or {}).get("dateTime"), (series.get("end") or {}).get("dateTime")
+    if not days or not start or not end:
+        return None
+    wanted = {code for code in days.group(1).split(",") if code in _WEEKDAY_CODES}
+    begin, finish = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    if not wanted or _WEEKDAY_CODES[begin.weekday()] in wanted:
+        return None
+    for step in range(1, 7):
+        candidate = begin + timedelta(days=step)
+        if _WEEKDAY_CODES[candidate.weekday()] in wanted:
+            return candidate, finish + timedelta(days=step)
+    return None
 
 
 def _restorable_time(when: dict) -> dict:
@@ -275,6 +331,10 @@ class GoogleCalendarClient:
         events.sort(key=_event_start_sort_key)
         return events
 
+    def get_event(self, event_id: str, calendar_id: str | None = None) -> dict:
+        """One event, instance or series master as Google has it now."""
+        return self._service.events().get(calendarId=calendar_id or self._calendar_id, eventId=event_id).execute()
+
     def _calendar_time_zone(self) -> str | None:
         """The zone this calendar is set to, off the calendar list — no extra call."""
         for entry in self.list_calendars():
@@ -312,34 +372,82 @@ class GoogleCalendarClient:
                 ).execute()
 
                 patch_body: dict = {}
+                # An undo or a confirmed action carries only numeric offsets, and
+                # Google refuses a repeating event without a zone name — so fall
+                # back to the zone the event already has.
+                own_zone = (before.get("start") or {}).get("timeZone")
                 if action.new_start is not None:
                     patch_body["start"] = {"dateTime": action.new_start.isoformat()}
-                    if zone := _time_zone_name(action.new_start):
+                    if zone := _time_zone_name(action.new_start) or own_zone:
                         patch_body["start"]["timeZone"] = zone
-                if action.new_end is not None:
-                    patch_body["end"] = {"dateTime": action.new_end.isoformat()}
-                    if zone := _time_zone_name(action.new_end):
+                new_end = action.new_end
+                if action.new_start is not None and new_end is None and "dateTime" in before.get("end", {}):
+                    # A move, not a resize: keep the length. Patching the start
+                    # alone leaves the old end behind, and Google rejects a move
+                    # past it as an empty time range.
+                    length = datetime.fromisoformat(before["end"]["dateTime"]) - datetime.fromisoformat(
+                        before["start"]["dateTime"])
+                    new_end = action.new_start + length
+                if new_end is not None:
+                    patch_body["end"] = {"dateTime": new_end.isoformat()}
+                    if zone := _time_zone_name(new_end) or own_zone:
                         patch_body["end"]["timeZone"] = zone
                 if action.new_title is not None:
                     patch_body["summary"] = action.new_title
                 if action.color_id is not None:
                     patch_body["colorId"] = action.color_id
+                if action.new_location is not None:
+                    patch_body["location"] = action.new_location
+                if action.new_description is not None:
+                    patch_body["description"] = action.new_description
+                if action.new_attendees is not None:
+                    patch_body["attendees"] = [{"email": a.email} for a in action.new_attendees]
+                if action.new_start_date is not None:
+                    patch_body["start"] = {"date": action.new_start_date.isoformat()}
+                    patch_body["end"] = {"date": (action.new_end_date or action.new_start_date).isoformat()}
+                if action.new_recurrence is not None and not before.get("recurrence"):
+                    # A one-off becoming a repeating event: Google needs a zone name.
+                    zone = own_zone or self._calendar_time_zone()
+                    if action.new_recurrence and "dateTime" in before.get("start", {}):
+                        patch_body.setdefault("start", {"dateTime": before["start"]["dateTime"]})["timeZone"] = zone
+                        patch_body.setdefault("end", {"dateTime": before["end"]["dateTime"]})["timeZone"] = zone
+                    patch_body["recurrence"] = [action.new_recurrence] if action.new_recurrence else []
+                if action.new_recurrence == "" and before.get("recurrence"):
+                    patch_body["recurrence"] = []  # undoing "make it repeat": one-off again
+                recurrence = action.new_recurrence or _shifted_rule(before, action.new_start)
+                if recurrence and before.get("recurrence"):
+                    patch_body["recurrence"] = _with_rule(before["recurrence"], recurrence)
+                    if "start" not in patch_body and (aligned := _aligned_start(before, recurrence)):
+                        # New days but the old start: the start would still count as
+                        # an occurrence on a day the series no longer repeats on.
+                        patch_body["start"] = {"dateTime": aligned[0].isoformat(), "timeZone": own_zone}
+                        patch_body["end"] = {"dateTime": aligned[1].isoformat(), "timeZone": own_zone}
 
-                self._service.events().patch(
-                    calendarId=cal,
-                    eventId=action.event_id,
-                    body=patch_body,
-                ).execute()
+                patch_args: dict = {"calendarId": cal, "eventId": action.event_id, "body": patch_body}
+                if action.new_attendees is not None:
+                    patch_args["sendUpdates"] = "all"
+                self._service.events().patch(**patch_args).execute()
 
                 undo: dict = {"type": "update_event", "event_id": action.event_id, "calendar_id": cal}
-                if action.new_start is not None:
+                if "start" in patch_body and "dateTime" in before.get("start", {}) and action.new_start_date is None:
                     undo["new_start"] = before["start"]["dateTime"]
-                if action.new_end is not None:
+                if "end" in patch_body and "dateTime" in before.get("end", {}) and action.new_start_date is None:
                     undo["new_end"] = before["end"]["dateTime"]
                 if action.new_title is not None:
                     undo["new_title"] = before.get("summary", "")
                 if action.color_id is not None:
                     undo["color_id"] = before.get("colorId")
+                if action.new_location is not None:
+                    undo["new_location"] = before.get("location", "")
+                if action.new_description is not None:
+                    undo["new_description"] = before.get("description", "")
+                if action.new_attendees is not None:
+                    undo["new_attendees"] = [{"email": a["email"]} for a in before.get("attendees", []) if a.get("email")]
+                if "recurrence" in patch_body:
+                    undo["new_recurrence"] = _rule_of(before["recurrence"]) if before.get("recurrence") else ""
+                if action.new_start_date is not None:
+                    undo["new_start_date"] = before["start"].get("date")
+                    undo["new_end_date"] = before["end"].get("date")
                 return {"undo": undo}
 
             case DeleteEvent():
@@ -406,6 +514,12 @@ class GoogleCalendarClient:
                         new_end=action.new_end,
                         new_title=action.new_title,
                         color_id=action.color_id,
+                        new_location=action.new_location,
+                        new_description=action.new_description,
+                        new_attendees=action.new_attendees,
+                        new_recurrence=action.new_recurrence,
+                        new_start_date=action.new_start_date,
+                        new_end_date=action.new_end_date,
                     )
                 )
 
