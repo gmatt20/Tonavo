@@ -10,6 +10,7 @@ comes from the model's reply; this only adds the one suggestion on top.
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app import clock
 from app.calendar.conflicts import event_interval
 from app.schemas.actions import Action, QuerySchedule
 
@@ -24,7 +25,7 @@ def morning_fix(
     something is genuinely back to back. Otherwise None, so a normal answer
     stays a normal answer."""
     zone = _zone(user_timezone)
-    moment = now or datetime.now(zone)
+    moment = now or clock.now(zone)
     if not any(_asks_about_today(action, moment, zone) for action in actions):
         return None
     return _back_to_back(events, moment, zone)

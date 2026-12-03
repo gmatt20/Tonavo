@@ -6,6 +6,7 @@ the model in what's actually on the calendar) and by action confirmation
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app import clock
 from app.calendar.google_calendar import GoogleCalendarClient
 
 # How far around "now" to pull events for resolving references like "my 3pm"
@@ -35,7 +36,7 @@ async def fetch_calendar_context(
     `time_zone` is the user's own zone. Event times come back in it, so every
     time the model reads or the user is told is the one on their wall clock.
     """
-    now = datetime.now(timezone.utc)
+    now = clock.now()
     window_start = now - CONTEXT_WINDOW_PAST
     window_end = now + CONTEXT_WINDOW_FUTURE
     if additional_window is not None:

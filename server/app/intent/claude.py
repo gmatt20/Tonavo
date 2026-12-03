@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from anthropic import AsyncAnthropic
 
+from app import clock
 from app.config import settings
 from app.intent.base import IntentParser
 from app.intent.calendar_view import CalendarView
@@ -366,7 +367,7 @@ def _current_time_grounding(user_timezone: str) -> str:
     entirely.
     """
     zone = _resolve_zone(user_timezone)
-    return datetime.now(zone).strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
+    return clock.now(zone).strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
 
 
 #: The event fields worth sending the model. The full resource also carries
