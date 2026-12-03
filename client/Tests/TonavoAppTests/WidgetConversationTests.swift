@@ -60,7 +60,10 @@ struct WidgetConversationTests {
         let outcomes = try #require(turns.first?["outcomes"] as? [[String: Any]])
         #expect(outcomes[0]["event_id"] as? String == "coffee-123")
         #expect(outcomes[1]["status"] as? String == "needs_confirmation")
-        #expect(outcomes[0]["undo"] == nil)
+        // An applied change carries its inverse so it can be put back by voice;
+        // a held one has nothing to undo.
+        #expect((outcomes[0]["undo"] as? [String: Any])?["event_id"] as? String == "coffee-123")
+        #expect(outcomes[1]["undo"] == nil)
         #expect(payload["access_token"] as? String == "token")
     }
 
