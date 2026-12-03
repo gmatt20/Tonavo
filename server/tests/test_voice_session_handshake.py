@@ -408,7 +408,11 @@ def _calendar_event(event_id, start, end, summary="Shift"):
 async def test_a_conflict_offers_other_times_instead_of_only_saying_no():
     # Saying "that's taken" is half an answer; the client renders these as
     # a tappable picker off the same candidate_slots field free-time uses.
-    soon = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    # Pinned: built off the real clock this test failed at some hours of the day.
+    from app import clock
+
+    morning = datetime(2026, 11, 16, 16, 0, tzinfo=timezone.utc)
+    soon = morning + timedelta(hours=1)
     shift = _calendar_event("shift", soon, soon + timedelta(hours=2))
     action = CreateEvent(
         confidence=0.95,
@@ -420,7 +424,8 @@ async def test_a_conflict_offers_other_times_instead_of_only_saying_no():
         )
     ]
 
-    results = await _apply_validated(calendar=None, validated=validated, events=[shift])
+    with clock.frozen_at(morning):
+        results = await _apply_validated(calendar=None, validated=validated, events=[shift])
 
     assert results[0]["status"] == "needs_confirmation"
     assert results[0].get("candidate_slots"), "a conflict should propose other times"
@@ -702,3 +707,14 @@ def test_clarification_is_not_offered_for_confirmation_by_the_server():
     from app.validator import ValidationStatus
 
     assert ValidationStatus.NEEDS_CLARIFICATION.value != ValidationStatus.NEEDS_CONFIRMATION.value
+
+
+def test_a_note_about_the_user_is_never_shown_to_the_user():
+    # Regression: "The user wants the other Friday sessions moved to noon…" was
+    # shown as the reply — the model's note to the server.
+    note = "The user wants the other Friday sessions moved. Only the Dec 4 one is clearly a remaining occurrence."
+
+    shown = _final_reply("Moving them now.", [_unsure(note)])
+
+    assert "user" not in shown.lower()
+    assert shown.endswith("?") or "?" in shown

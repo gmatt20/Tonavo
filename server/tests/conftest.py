@@ -14,3 +14,12 @@ def fresh_rate_limits():
     yield
     for limiter in limiters:
         limiter.clear()
+
+
+@pytest.fixture(autouse=True)
+def one_shot_resolver_unless_asked(monkeypatch):
+    """Endpoint tests mock the one-shot parser; with the agent as the default
+    resolver they would otherwise call the real model. Agent tests opt in."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "resolver", "oneshot")

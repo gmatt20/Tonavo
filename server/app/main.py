@@ -2,6 +2,7 @@ import asyncio
 import base64
 import contextlib
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 
@@ -12,12 +13,14 @@ from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user
 from app.auth.supabase import verify_session
+from app.agent.loop import AgentUnavailable, run_agent
 from app.calendar.brief import morning_fix
 from app.calendar.context import fetch_calendar_context
 from app.calendar.free_time import find_alternative_slots, find_candidate_slots
 from app.calendar.google_calendar import GoogleCalendarClient, NoLinkedGoogleAccount, google_error_detail
 from app.calendar.plan_report import describe_unplaced, unplaced_from_results
 from app.calendar.planner import BlockGoal, plan_goals
+from app import clock
 from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
@@ -35,6 +38,9 @@ from app.usage import CommandUsage
 from app.validator import ActionValidator, ValidatedAction, ValidationStatus, proposed_interval
 
 logger = logging.getLogger("tonavo")
+
+#: Shown when the model could not tell what was meant and gave nothing fit to show.
+_ASK_AGAIN = "I want to be sure I get that right. Which one do you mean, and what should I do with it?"
 
 app = FastAPI(title="Tonavo server")
 app.include_router(actions_router)
@@ -140,7 +146,7 @@ def _alternatives_for(action: Action, events: list[dict]) -> list[dict]:
         interval[0],
         interval[1],
         events,
-        now=datetime.now(timezone.utc),
+        now=clock.now(),
         ignoring_event_id=action.event_id if isinstance(action, UpdateEvent) else None,
     )
 
@@ -165,7 +171,7 @@ def _plan_payload(action: PlanWeek, events: list[dict]) -> dict:
         action.window_end,
         goals,
         events=events,
-        now=datetime.now(timezone.utc),
+        now=clock.now(),
         keep_free=keep_free,
     )
     payload: dict = {
@@ -223,9 +229,10 @@ def _final_reply(model_reply: str, results: list[dict]) -> str:
         if "?" in model_reply:
             pending_reasons.append(model_reply)
         else:
-            pending_reasons += [
-                r["reason"] for r in results if r["status"] == "needs_clarification" and r.get("reason")
-            ]
+            notes = [r["reason"] for r in results if r["status"] == "needs_clarification" and r.get("reason")]
+            # A note that talks about "the user" was written to the server, not to
+            # the person reading it — better a plain question than that.
+            pending_reasons += [n for n in notes if not re.search(r"\buser\b", n, re.IGNORECASE)] or [_ASK_AGAIN]
     if pending_reasons:
         return " ".join(dict.fromkeys(pending_reasons))
 
@@ -278,7 +285,7 @@ def _focus_window_label(window: tuple[datetime, datetime] | None) -> str | None:
     start, end = window
     span = end - start
     if span <= timedelta(days=1):
-        if start.date() == datetime.now(timezone.utc).date():
+        if start.date() == clock.now().date():
             return "today"
         return start.strftime("%A")
     if span <= timedelta(days=14):
@@ -312,6 +319,19 @@ async def _resolve_command(
     is optional and POST /commands/text leaves it unset. `usage`, when given,
     is filled in with the model's token counts and the user's allowance warning.
     """
+    if settings.resolver == "agent":
+        try:
+            message = await run_agent(
+                transcript, calendar, user_timezone, conversation, calendar_view,
+                usage=usage, on_status=on_status, events=calendar_context["events"],
+            )
+        except AgentUnavailable:
+            logger.exception("Agent unavailable before any change; using the one-shot resolver")
+        else:
+            if usage is not None and (warning := usage_warning(usage.user_id, voice=usage.kind == "voice")):
+                message["usage_warning"] = warning
+            return message
+
     async def status(message: str) -> None:
         if on_status is not None:
             await on_status(message)

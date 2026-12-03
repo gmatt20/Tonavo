@@ -11,6 +11,15 @@ class Settings(BaseSettings):
     # p50 ~1.1s and ~$0.008/command, versus Sonnet 5's 60/60 at ~2.6s and
     # ~$0.014. Re-run scripts/bench_accuracy.py before changing this.
     intent_model: str = "claude-haiku-5-5"
+    # How commands are resolved: "oneshot" (one forced tool call, the original
+    # path) or "agent" (the tool-using loop in app/agent). Both answer with the
+    # same message, so the app doesn't care. See server/evals/NOTEBOOK.md.
+    resolver: str = "agent"
+    agent_model: str = "claude-haiku-5-5"
+    # Measured on the eval sets: low matched medium on accuracy and was faster.
+    agent_effort: str = "low"
+    #: "adaptive" (the model's default) or "disabled" — see NOTEBOOK.md, iteration 3.
+    agent_thinking: str = "adaptive"
     # Flux TTS voice, "flux-{voice}-{language}". Full voice list: Deepgram docs.
     tts_model: str = "flux-alexis-en"
     # Spoken replies are off. Tonavo is speech in, results on screen: nothing

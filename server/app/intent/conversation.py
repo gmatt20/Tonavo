@@ -21,6 +21,9 @@ class ConversationOutcome(BaseModel):
     status: Literal["applied", "ok", "needs_confirmation", "needs_clarification", "rejected", "failed"]
     reason: str | None = Field(default=None, max_length=2000)
     event_id: str | None = Field(default=None, max_length=1024)
+    #: The inverse of an applied change, so "put it back" can restore it exactly.
+    #: Loosely typed here; validated as an UndoAction only when it is used.
+    undo: dict | None = None
 
 
 class ConversationTurn(BaseModel):
