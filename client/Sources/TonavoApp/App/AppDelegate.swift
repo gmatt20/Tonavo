@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// currently corresponds to — `nil` whenever the overlay isn't showing
     /// a freshly-applied result (idle, listening, working, or dismissed).
     private var currentHistoryEntryID: UUID?
+    /// The side panel's entry for the request in flight.
+    private var assistantEntryID: UUID?
     /// When the hotkey was released for the command currently in flight —
     /// the start of the "key release to calendar change" budget
     /// (~1s for a simple command). `nil` whenever nothing is
@@ -91,6 +93,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onAskRequested: { [weak self] in self?.showCompose() },
             onCreateBlock: { [weak self] title, interval in self?.createBlockByHand(title: title, interval: interval) }
         )
+        mainWindow.assistantActions = AssistantActions(
+            submit: { [weak self] text in self?.submitTextCommand(text) },
+            confirm: { [weak self] in self?.confirmPendingActions(self?.appState.assistant.latest?.held.map(\.action)) },
+            apply: { [weak self] chosen in self?.applyProposals(chosen) },
+            acceptPlan: { [weak self] in self?.acceptPlan() },
+            removePlanBlock: { [weak self] block in self?.removePlannedBlock(block) },
+            pickOpening: { [weak self] slot in self?.bookCandidateSlot(slot) },
+            undo: { [weak self] entryID in self?.toggleUndo(for: entryID) }
+        )
         setUpStatusItem()
         do { try hotkey.configure(shortcut: appState.voiceShortcut) }
         catch {
@@ -118,13 +129,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         overlay.onDismissRequested = { [weak self] in self?.dismissOverlay() }
         overlay.onConfirmRequested = { [weak self] in self?.confirmPendingActions() }
-        overlay.onAcceptPlanRequested = { [weak self] in self?.acceptPlan() }
         overlay.onUndoRequested = { [weak self] in
             guard let self, let entryID = self.currentHistoryEntryID else { return }
             self.toggleUndo(for: entryID)
         }
-        overlay.onSlotSelected = { [weak self] slot in self?.bookCandidateSlot(slot) }
-        overlay.onRemoveBlockRequested = { [weak self] block in self?.removePlannedBlock(block) }
+        overlay.onOpenRequested = { [weak self] in self?.openConversation() }
         overlay.onSubmitTextRequested = { [weak self] text in self?.submitTextCommand(text) }
         // @Published delivers the new value before storing it, so read the value, not `state`.
         voiceActivityObserver = overlay.model.$state.sink { [weak appState] state in
@@ -140,9 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await self?.endSession() }
         }
         hotkey.isShowingResult = { [weak self] in
+            guard self?.overlay.isVisible == true else { return false }
             switch self?.overlay.model.state {
-            case .result, .error, .compose: true
-            default: false
+            case .result, .error, .compose: return true
+            default: return false
             }
         }
         hotkey.shouldCancelAndRestart = { [weak self] in
@@ -373,6 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         guard conversation.id == conversationID else { return }
+        assistantEntryID = appState.assistant.begin(said: "", conversationID: conversationID, status: "Listening…")
         overlay.model.transcript = ""
         overlay.model.state = .connecting
         // A new command has nothing to do with whatever Confirm/Undo
@@ -381,9 +392,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
         appState.highlightedSlots = []
-        overlay.model.candidateSlots = []
         appState.proposedBlocks = []
-        overlay.model.proposedBlocks = []
+        appState.suggestedBlocks = []
         overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         currentHistoryEntryID = nil
         overlay.show()
@@ -400,12 +410,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let client, client === self.session else { return }
                 self.transcriptSoFar.receive(text, isFinal: isFinal)
                 self.overlay.model.transcript = self.transcriptSoFar.text
+                self.appState.assistant.update(self.assistantEntryID, said: self.transcriptSoFar.text)
             }
         }
         client.onStatus = { [weak self, weak client] message in
             Task { @MainActor in
                 guard let self, let client, client === self.session else { return }
                 self.overlay.model.workingStatus = message
+                self.appState.assistant.update(self.assistantEntryID, status: message)
             }
         }
         client.onActions = { [weak self, weak client] message in
@@ -416,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 self.conversation.append(ConversationTurn(message: message), conversationID: conversationID)
                 self.logKeyReleaseLatency(for: message.transcript)
-                await self.present(message)
+                await self.present(message, entryID: self.assistantEntryID)
             }
         }
         client.onSpeech = { [weak self, weak client] audio in
@@ -438,7 +450,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 mode: appState.calendarViewMode,
                 windowStart: appState.focusWindowStart,
                 windowEnd: appState.focusWindowEnd
-            )
+            ),
+            profile: appState.rememberedFacts
         )
     }
 
@@ -488,6 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.resetRecording()
         await audio.stop()
         overlay.model.state = .error(message)
+        appState.assistant.fail(assistantEntryID, message: message)
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         await persistHistoryEntry(transcript: overlay.model.transcript, summary: message, isError: true, undo: [])
         guard accountGeneration == generation else { return }
@@ -500,6 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         await audio.stop()
         overlay.model.state = .working
         overlay.model.workingStatus = "Thinking…" // the default, until the server reports a real step
+        appState.assistant.update(assistantEntryID, status: "Thinking…")
         overlay.model.audioLevels = Array(repeating: 0, count: AudioCapture.levelBandCount)
         session?.end()
     }
@@ -599,18 +614,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingConfirmations = []
         overlay.model.pendingUndo = []
         appState.highlightedSlots = []
-        overlay.model.candidateSlots = []
         appState.proposedBlocks = []
-        overlay.model.proposedBlocks = []
+        appState.suggestedBlocks = []
         overlay.model.timeZoneIdentifier = appState.effectiveTimeZoneIdentifier
         currentHistoryEntryID = nil
-        overlay.show()
+        let entryID = appState.assistant.begin(said: text, conversationID: conversationID, status: "Thinking…")
+        assistantEntryID = entryID
+        if !appState.assistant.isPanelOpen { overlay.show() }
 
         Task { [weak self] in
             guard let self else { return }
             guard let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else {
                 guard self.conversation.id == conversationID else { return }
                 self.overlay.model.state = .error("Sign in with Google from the menu bar first.")
+                self.appState.assistant.fail(entryID, message: "Sign in with Google from the menu bar first.")
                 return
             }
             guard self.accountGeneration == generation, self.conversation.id == conversationID else { return }
@@ -621,19 +638,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     calendarView: CalendarViewContext(
                         mode: self.appState.calendarViewMode,
                         windowStart: self.appState.focusWindowStart, windowEnd: self.appState.focusWindowEnd
-                    )
+                    ),
+                    profile: self.appState.rememberedFacts
                 )
                 guard self.accountGeneration == generation else { return }
                 self.conversation.append(ConversationTurn(message: message), conversationID: conversationID)
                 if let base64 = message.speechAudioBase64, let audio = Data(base64Encoded: base64) {
                     self.speechOutput.play(audio)
                 }
-                await self.present(message)
+                await self.present(message, entryID: entryID)
             } catch {
                 guard self.accountGeneration == generation else { return }
                 var failure = "Couldn't reach the Tonavo server."
                 if case ServerAPIError.refused(let reason) = error { failure = reason }
                 self.overlay.model.state = .error(failure)
+                self.appState.assistant.fail(entryID, message: failure)
                 await self.persistHistoryEntry(
                     transcript: text, summary: failure, isError: true, undo: [], conversationID: conversationID
                 )
@@ -643,13 +662,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func present(_ message: ActionsMessage) async {
+    private func present(_ message: ActionsMessage, entryID: UUID?) async {
         let generation = accountGeneration
         let failed = message.actions.contains { $0.status == "failed" || $0.status == "rejected" }
         let undoActions = message.actions.filter { $0.status == "applied" }.compactMap(\.undo)
 
-        let summary = message.reply
+        let summary = message.headlineText
         let isError = failed
+        if let memory = message.memory { appState.applyMemory(memory) }
+        appState.assistant.finish(entryID, with: message, failed: isError)
+        appState.suggestedBlocks = message.proposals.compactMap(\.preview)
 
         overlay.model.state =
             isError ? .error(summary) : .result(summary: summary, undoable: !undoActions.isEmpty)
@@ -659,10 +681,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = undoActions
         overlay.model.pendingUndoDirection = .undo
         appState.highlightedSlots = message.actions.flatMap { $0.candidateSlots ?? [] }
-        overlay.model.candidateSlots = appState.highlightedSlots
         appState.proposedBlocks = message.plannedBlocks
-        overlay.model.proposedBlocks = appState.proposedBlocks
         overlay.model.usageNote = message.usageWarning
+        overlay.model.needsReview = !message.proposals.isEmpty || !message.plannedBlocks.isEmpty
+            || !appState.highlightedSlots.isEmpty
+        overlay.model.hasMore = overlay.model.needsReview || !(message.details ?? "").isEmpty
+            || !(message.sources ?? []).isEmpty || message.actions.count > 1
 
         await persistHistoryEntry(transcript: message.transcript, summary: summary, isError: isError, undo: undoActions)
         // No speakIfEnabled call here: when speech was requested, the server
@@ -725,6 +749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appState.history.insert(entry, at: 0)
             if conversation.isActive, conversation.id == targetConversationID {
                 currentHistoryEntryID = entry.id
+                appState.assistant.attachHistory(assistantEntryID, historyEntryID: entry.id)
             }
         } catch {
             guard accountGeneration == generation else { return }
@@ -802,11 +827,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Applies every action the server held back for confirmation, now that
     /// the user has explicitly approved them via the overlay's Confirm
     /// button — see server/app/routes/actions.py's POST /actions/confirm.
-    private func confirmPendingActions() {
+    private func confirmPendingActions(_ chosen: [[String: JSONValue]]? = nil) {
         guard !isChangingAccount else { return }
         let generation = accountGeneration
-        let actions = overlay.model.pendingConfirmations
+        let actions = chosen ?? overlay.model.pendingConfirmations
         let conversationID = conversation.id
+        let entryID = assistantEntryID
         guard !actions.isEmpty else { return }
         overlay.model.pendingConfirmations = []
 
@@ -816,12 +842,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var failures: [String] = []
             var undone: [[String: JSONValue]] = []
             var outcomes: [ConversationOutcome] = []
+            var resolved: [(action: [String: JSONValue], status: String)] = []
             for action in actions {
                 guard self.accountGeneration == generation else { return }
                 do {
                     let result = try await ActionsAPI.confirm(
                         action, accessToken: accessToken, timeZoneIdentifier: self.appState.effectiveTimeZoneIdentifier
                     )
+                    resolved.append((action, result.status))
                     outcomes.append(ConversationOutcome(action: action, status: result.status, reason: result.reason, undo: result.undo))
                     if result.status == "applied" {
                         if let undo = result.undo { undone.append(undo) }
@@ -829,11 +857,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         failures.append(reason)
                     }
                 } catch {
+                    resolved.append((action, "failed"))
                     failures.append("Couldn't reach the Tonavo server.")
                 }
             }
 
             guard self.accountGeneration == generation else { return }
+            self.appState.assistant.resolve(entryID, results: resolved)
+            self.appState.suggestedBlocks = self.appState.assistant.latest?.proposals.compactMap(\.preview) ?? []
             let summary = failures.isEmpty ? "Done." : failures.joined(separator: " ")
             self.conversation.append(ConversationTurn(
                 kind: "confirmation", transcript: "Confirmed the pending actions.", reply: summary, outcomes: outcomes
@@ -865,11 +896,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// overlay — see server/app/routes/actions.py's POST /actions/apply-plan.
     /// Everything the planner proposed becomes real at once, with a single
     /// undo that removes it all.
+    /// Applies suggestions the agent proposed — all of them, or the one tapped.
+    /// Each goes through the same confirm endpoint as a held change.
+    private func applyProposals(_ chosen: [ValidatedActionDTO]? = nil) {
+        let proposals = chosen ?? appState.assistant.latest?.proposals ?? []
+        confirmPendingActions(proposals.map(\.action))
+    }
+
     /// Drops one block from the proposed plan, on the grid and in the list, so
     /// accepting books only what is left.
     private func removePlannedBlock(_ block: ProposedBlockDTO) {
         appState.proposedBlocks.removeAll { $0.id == block.id }
-        overlay.model.proposedBlocks = appState.proposedBlocks
+        appState.assistant.removePlanBlock(block)
     }
 
     private func acceptPlan() {
@@ -879,16 +917,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let generation = accountGeneration
         let conversationID = conversation.id
 
-        overlay.model.proposedBlocks = []
         appState.proposedBlocks = []
         overlay.model.state = .working
         let scope = PlanSummary.scope(of: blocks)
         overlay.model.workingStatus = PlanSummary.workingStatus(for: scope)
+        appState.assistant.clearPlan()
+        let entryID = appState.assistant.begin(
+            said: PlanSummary.acceptedTranscript(for: scope), conversationID: conversationID,
+            status: PlanSummary.workingStatus(for: scope)
+        )
+        assistantEntryID = entryID
 
         Task { [weak self] in
             guard let self else { return }
             guard let accessToken = await self.googleSignIn.currentAccessTokenIfSignedIn() else {
                 self.overlay.model.state = .error("Sign in with Google from the menu bar first.")
+                self.appState.assistant.fail(entryID, message: "Sign in with Google from the menu bar first.")
                 return
             }
             do {
@@ -896,10 +940,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard self.accountGeneration == generation else { return }
                 guard result.status == "applied" else {
                     self.overlay.model.state = .error(result.reason ?? "Couldn't book the plan.")
+                    self.appState.assistant.fail(entryID, message: result.reason ?? "Couldn't book the plan.")
                     return
                 }
                 let undo = result.undo.map { [$0] } ?? []
                 let summary = PlanSummary.bookedSummary(count: blocks.count, scope: scope)
+                self.appState.assistant.complete(entryID, headline: summary)
                 self.conversation.append(ConversationTurn(
                     kind: "confirmation",
                     transcript: PlanSummary.acceptedTranscript(for: scope),
@@ -920,6 +966,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 guard self.accountGeneration == generation else { return }
                 self.overlay.model.state = .error("Couldn't reach the Tonavo server.")
+                self.appState.assistant.fail(entryID, message: "Couldn't reach the Tonavo server.")
             }
         }
     }
@@ -1060,16 +1107,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.model.pendingUndo = []
         overlay.model.workingStatus = "Thinking…"
         appState.highlightedSlots = []
-        overlay.model.candidateSlots = []
         appState.proposedBlocks = []
-        overlay.model.proposedBlocks = []
+        appState.suggestedBlocks = []
         currentHistoryEntryID = nil
     }
 
     /// Clears the overlay and cancels whatever it was showing, so dismissing
     /// never leaves any of it running invisibly in the background.
+    /// Tapping the pill's reply: the conversation opens beside the calendar,
+    /// scrolled to that reply, and the pill steps aside. The conversation
+    /// itself carries on — a follow-up still knows what "it" means.
+    private func openConversation() {
+        appState.assistant.open(focusing: assistantEntryID)
+        overlay.hide()
+        overlay.model.state = .idle
+        showPrimaryWindow()
+    }
+
     private func dismissOverlay() {
         conversation.reset()
+        appState.suggestedBlocks = []
         overlay.model.hasConversationContext = false
         cancelInFlightWork()
         overlay.hide()

@@ -7,6 +7,7 @@ struct TimeGridDayColumn: View {
     let events: [CalendarEventDTO]
     let openSlots: [CandidateSlotDTO]
     let proposedBlocks: [ProposedBlockDTO]
+    let suggestedBlocks: [ProposedBlockDTO]
     let hourHeight: CGFloat
     var onSelectEvent: (CalendarEventDTO) -> Void
     /// The block being shaped, if any — shared across columns so there is only one.
@@ -48,6 +49,9 @@ struct TimeGridDayColumn: View {
                 }
                 ForEach(proposedBlocks.filter { $0.start < dayEnd && $0.end > dayStart }) { block in
                     suggestion(block.title, start: block.start, end: block.end, tint: Theme.softJade, width: geometry.size.width)
+                }
+                ForEach(suggestedBlocks.filter { $0.start < dayEnd && $0.end > dayStart }) { block in
+                    suggestion(block.title, start: block.start, end: block.end, tint: Theme.gold, width: geometry.size.width)
                 }
                 if let current = draft, Calendar.current.isDate(current.interval.start, inSameDayAs: day) {
                     TimeGridDraftBlock(

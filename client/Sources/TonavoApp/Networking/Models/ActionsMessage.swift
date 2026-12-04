@@ -14,8 +14,17 @@ struct ActionsMessage: Decodable {
     let transcript: String
     let actions: [ValidatedActionDTO]
     /// Short spoken/display answer, grounded in the real calendar — what the
-    /// model actually said, not a generic "Done".
+    /// model actually said, not a generic "Done". The same as `headline` from
+    /// servers that send one.
     let reply: String
+    /// One short line, always: what the pill shows.
+    let headline: String?
+    /// Anything longer — options, reasoning, several parts — shown only in the app.
+    let details: String?
+    /// Web pages the agent read for this answer.
+    let sources: [SourceDTO]?
+    /// Facts to remember about the user, or forget.
+    let memory: MemoryUpdateDTO?
     /// Absent when the command had nothing with a date attached (e.g. a
     /// delete-only command, or one the model couldn't resolve into actions).
     let focusWindow: FocusWindowDTO?
@@ -34,12 +43,18 @@ struct ActionsMessage: Decodable {
     /// attaches them to the plan_week action that produced them; the top-level
     /// field is only read in case a response ever carries them there. Reading
     /// only the top level meant no plan was ever shown.
+    /// The one-line answer, from servers old and new.
+    var headlineText: String { headline ?? reply }
+
+    /// Changes the agent suggested but didn't make, for the user to apply.
+    var proposals: [ValidatedActionDTO] { actions.filter { $0.status == "proposed" } }
+
     var plannedBlocks: [ProposedBlockDTO] {
         (proposedBlocks ?? []) + actions.flatMap { $0.proposedBlocks ?? [] }
     }
 
     enum CodingKeys: String, CodingKey {
-        case type, transcript, actions, reply
+        case type, transcript, actions, reply, headline, details, sources, memory
         case focusWindow = "focus_window"
         case speechAudioBase64 = "speech_audio_base64"
         case proposedBlocks = "proposed_blocks"

@@ -25,6 +25,8 @@ final class MainWindowController {
     private let onAskRequested: () -> Void
     private let onCreateBlock: @MainActor @Sendable (String, DateInterval) -> Void
     private var window: NSWindow?
+    /// What the side panel's buttons do — set by the app before the window shows.
+    var assistantActions = AssistantActions()
 
     init(
         appState: AppState, onboarding: OnboardingProgress, connection: CalendarConnectionModel, permissions: PermissionsModel,
@@ -65,6 +67,7 @@ final class MainWindowController {
                     onCalendarModeChange: onCalendarModeChange, onCalendarNavigate: onCalendarNavigate,
                     onCalendarToday: onCalendarToday, onCalendarSelectDate: onCalendarSelectDate, onCalendarOpenDay: onCalendarOpenDay, onAskRequested: onAskRequested, onCreateBlock: onCreateBlock
                 )
+                .environment(\.assistantActions, assistantActions)
             )
             let win = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 960, height: 720),

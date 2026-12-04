@@ -9,6 +9,8 @@ struct TimeGridView: View {
     let events: [CalendarEventDTO]
     var openSlots: [CandidateSlotDTO] = []
     var proposedBlocks: [ProposedBlockDTO] = []
+    /// Where Tonavo's suggestions would go, until they are applied.
+    var suggestedBlocks: [ProposedBlockDTO] = []
     var onSelectEvent: (CalendarEventDTO) -> Void
     var onOpenDay: (Date) -> Void
 
@@ -94,7 +96,7 @@ struct TimeGridView: View {
                     .offset(x: Self.gutterWidth + CGFloat(index) * columnWidth)
                 TimeGridDayColumn(
                     day: days[index], events: timedEvents, openSlots: openSlots, proposedBlocks: proposedBlocks,
-                    hourHeight: Self.hourHeight, onSelectEvent: onSelectEvent, draft: $draft
+                    suggestedBlocks: suggestedBlocks, hourHeight: Self.hourHeight, onSelectEvent: onSelectEvent, draft: $draft
                 )
                 .frame(width: columnWidth, height: gridHeight, alignment: .topLeading)
                 .offset(x: Self.gutterWidth + CGFloat(index) * columnWidth)

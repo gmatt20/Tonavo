@@ -42,11 +42,11 @@ final class VoiceSessionClient: NSObject, URLSessionWebSocketDelegate, @unchecke
 
     func start(
         accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String,
-        conversation: [ConversationTurn] = [], calendarView: CalendarViewContext? = nil
+        conversation: [ConversationTurn] = [], calendarView: CalendarViewContext? = nil, profile: [String] = []
     ) {
         handshake = VoiceSessionHandshake(
             accessToken: accessToken, speakReplies: speakRepliesEnabled,
-            timezone: timeZoneIdentifier, conversation: conversation, calendarView: calendarView
+            timezone: timeZoneIdentifier, conversation: conversation, calendarView: calendarView, profile: profile
         )
         expectsSpeech = speakRepliesEnabled
         let task = urlSession.webSocketTask(with: serverURL)

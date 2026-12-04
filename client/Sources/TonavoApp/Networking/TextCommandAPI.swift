@@ -13,18 +13,19 @@ enum TextCommandAPI {
         let timezone: String
         let conversation: [ConversationTurn]
         let calendarView: CalendarViewContext?
+        let profile: [String]
 
         enum CodingKeys: String, CodingKey {
             case transcript
             case speakReplies = "speak_replies"
-            case timezone, conversation
+            case timezone, conversation, profile
             case calendarView = "calendar_view"
         }
     }
 
     static func send(
         transcript: String, accessToken: String, speakRepliesEnabled: Bool, timeZoneIdentifier: String,
-        conversation: [ConversationTurn], calendarView: CalendarViewContext?
+        conversation: [ConversationTurn], calendarView: CalendarViewContext?, profile: [String] = []
     ) async throws -> ActionsMessage {
         var request = URLRequest(url: ServerConfig.httpBaseURL.appendingPathComponent("commands/text"))
         request.httpMethod = "POST"
@@ -36,7 +37,7 @@ enum TextCommandAPI {
         request.httpBody = try encoder.encode(
             Payload(
                 transcript: transcript, speakReplies: speakRepliesEnabled, timezone: timeZoneIdentifier,
-                conversation: conversation, calendarView: calendarView
+                conversation: conversation, calendarView: calendarView, profile: profile
             )
         )
 

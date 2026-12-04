@@ -38,7 +38,7 @@ struct HomeView: View {
         case .day, .week:
             TimeGridView(
                 days: days, events: appState.visiblePreviewEvents, openSlots: appState.highlightedSlots,
-                proposedBlocks: appState.proposedBlocks, onSelectEvent: onSelectEvent, onOpenDay: onOpenDay
+                proposedBlocks: appState.proposedBlocks, suggestedBlocks: appState.suggestedBlocks, onSelectEvent: onSelectEvent, onOpenDay: onOpenDay
             )
         case .month:
             VStack(spacing: 0) {

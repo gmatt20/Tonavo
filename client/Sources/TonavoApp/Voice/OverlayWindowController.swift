@@ -14,32 +14,23 @@ final class OverlayWindowController {
     /// Fired when the user taps Confirm on a pending destructive/ambiguous
     /// action — actually applying it is the caller's job.
     var onConfirmRequested: (() -> Void)?
-    /// Fired when the user accepts a proposed plan — booking every ghost
-    /// block as one unit is the caller's job.
-    var onAcceptPlanRequested: (() -> Void)?
     /// Fired when the user taps Undo on a just-applied action — reversing
     /// it is the caller's job.
     var onUndoRequested: (() -> Void)?
-    /// Fired when the user removes one block from a proposed plan.
-    var onRemoveBlockRequested: ((ProposedBlockDTO) -> Void)?
-    /// Fired when the user picks one of the offered openings — booking it
-    /// is the caller's job.
-    var onSlotSelected: ((CandidateSlotDTO) -> Void)?
+    /// Fired when the user taps the reply — opening the conversation in the
+    /// app is the caller's job.
+    var onOpenRequested: (() -> Void)?
     /// Fired when the user sends a typed request from the pop-up.
     var onSubmitTextRequested: ((String) -> Void)?
     /// Fired when the user clicks into the text field mid-listening — stopping
     /// the microphone without sending is the caller's job.
     var onBeginTypingRequested: (() -> Void)?
-    /// The overlay's resting height — matches what `OverlayView` renders for
-    /// a single-line reply. A fresh `show()` always starts here; a longer
-    /// reply grows the window from there via `updateHeight`.
-    private let defaultHeight: CGFloat = 100 + 2 * OverlayView.shadowInset
-    /// Caps how far the panel grows — like Siri's result card, it makes room
-    /// for real content without taking over the screen. Raised for the
-    /// card layout: the header, a list of blocks and a confirm row can all
-    /// be on screen at once, and a conflict explanation runs several lines.
-    /// Too low a cap clips the reply no matter what the text view allows.
-    private let maxHeight: CGFloat = 420 + 2 * OverlayView.shadowInset
+    /// The pill's resting height — one line, no text field. A fresh `show()`
+    /// starts here; a second line or the text field grows it via `updateHeight`.
+    private let defaultHeight: CGFloat = OverlayView.restingHeight + 2 * OverlayView.shadowInset
+    /// The pill never holds more than two lines and a text field; anything
+    /// longer belongs in the app's conversation panel.
+    private let maxHeight: CGFloat = 160 + 2 * OverlayView.shadowInset
     private var window: NSWindow?
     private var resignObserver: (any NSObjectProtocol)?
     private var stateObserver: AnyCancellable?
@@ -52,10 +43,8 @@ final class OverlayWindowController {
                     model: model,
                     onDismiss: { [weak self] in self?.onDismissRequested?() },
                     onConfirm: { [weak self] in self?.onConfirmRequested?() },
-                    onAcceptPlan: { [weak self] in self?.onAcceptPlanRequested?() },
                     onUndo: { [weak self] in self?.onUndoRequested?() },
-                    onSelectSlot: { [weak self] slot in self?.onSlotSelected?(slot) },
-                    onRemoveBlock: { [weak self] block in self?.onRemoveBlockRequested?(block) },
+                    onOpen: { [weak self] in self?.onOpenRequested?() },
                     onSubmitText: { [weak self] text in self?.onSubmitTextRequested?(text) },
                     onBeginTyping: { [weak self] in self?.onBeginTypingRequested?() },
                     onHeightChange: { [weak self] height in self?.updateHeight(height) }
@@ -113,6 +102,8 @@ final class OverlayWindowController {
     private func dismissIfAbandonedCompose() {
         if model.state == .compose, model.draft.isEmpty { onDismissRequested?() }
     }
+
+    var isVisible: Bool { window?.isVisible == true }
 
     func hide() {
         window?.orderOut(nil)

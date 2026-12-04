@@ -16,9 +16,20 @@ struct ValidatedActionDTO: Decodable {
     /// Present only for a plan_week action: the concrete blocks the planner
     /// proposed, which the server attaches to the action itself.
     let proposedBlocks: [ProposedBlockDTO]?
+    /// For a proposed change: where it would put the event, to draw on the calendar.
+    let preview: ProposedBlockDTO?
+    /// One line describing the change, written by the server from what actually ran.
+    let label: String?
+
+    /// The same action after the user confirmed or applied it.
+    func withStatus(_ status: String) -> ValidatedActionDTO {
+        ValidatedActionDTO(action: action, status: status, reason: status == "applied" ? nil : reason, undo: undo,
+                           candidateSlots: candidateSlots, proposedBlocks: proposedBlocks, preview: preview,
+                           label: label)
+    }
 
     enum CodingKeys: String, CodingKey {
-        case action, status, reason, undo
+        case action, status, reason, undo, preview, label
         case candidateSlots = "candidate_slots"
         case proposedBlocks = "proposed_blocks"
     }

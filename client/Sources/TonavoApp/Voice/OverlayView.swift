@@ -10,32 +10,22 @@ struct OverlayHeightKey: PreferenceKey {
     }
 }
 
-/// The centerpiece of Tonavo: a small floating Liquid Glass panel that shows
-/// listening/thinking state and the outcome of a voice command. Stays
-/// compact and quiet at idle, becomes the focal point while recording.
-///
-/// Laid out as a stack of cards rather than one cramped row, so each part of
-/// a command — what you said, what Tonavo decided, what it needs from you —
-/// gets its own block instead of competing for a single line. The panel
-/// grows to fit (`onHeightChange`, read by `OverlayWindowController` to
-/// resize the real NSWindow), which is what lets a long reply stay readable.
+/// The pill: a small Liquid Glass bar that floats over whatever the user is
+/// doing. The sun shows the state — listening, thinking, speaking — and one
+/// line says what happened, with the single action that moment needs
+/// (Confirm, Undo, Review). Anything longer — details, sources, suggestions,
+/// a plan, openings to pick — lives in the conversation beside the calendar;
+/// tapping the line opens it there.
 ///
 /// Glass is kept here, unlike the Dashboard's flat cards: this floats over
-/// whatever the user is actually working in, and needs to read as separate
-/// from it. The cards *inside* are flat, matching the rest of the app.
+/// other apps and needs to read as separate from them.
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     var onDismiss: () -> Void
     var onConfirm: () -> Void
-    /// Accepts a proposed plan, booking every ghost block as one unit.
-    var onAcceptPlan: () -> Void = {}
     var onUndo: () -> Void = {}
-    /// Picks one of the offered openings — handled by submitting it as an
-    /// ordinary follow-up command, so it resolves through the same pipeline
-    /// as saying "the afternoon one" out loud.
-    var onSelectSlot: (CandidateSlotDTO) -> Void = { _ in }
-    /// Drops one block from a proposed plan before it is booked.
-    var onRemoveBlock: (ProposedBlockDTO) -> Void = { _ in }
+    /// Opens the conversation in the app, scrolled to this reply.
+    var onOpen: () -> Void = {}
     /// Sends a typed request through the same pipeline as a spoken one.
     var onSubmitText: (String) -> Void = { _ in }
     /// Fired when the user clicks into the text field while Tonavo is still
@@ -49,26 +39,17 @@ struct OverlayView: View {
     /// The glass sits inside a transparent margin the shadow is drawn into —
     /// a system window shadow can't follow a rounded shape reliably.
     static let shadowInset: CGFloat = 28
-    static let contentWidth: CGFloat = 440
+    static let contentWidth: CGFloat = 400
+    /// The bar's height with one line and no text field.
+    static let restingHeight: CGFloat = 56
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            if !model.proposedBlocks.isEmpty {
-                PlanBlockList(blocks: model.proposedBlocks, timeZone: slotTimeZone, onRemove: onRemoveBlock)
-            }
-            if !model.candidateSlots.isEmpty {
-                slotPicker
-            }
-            if !model.proposedBlocks.isEmpty || !model.pendingConfirmations.isEmpty || !model.pendingUndo.isEmpty {
-                footerActions
-            }
-            if showsInput {
-                if model.state == .compose && model.draft.isEmpty && !model.hasConversationContext { suggestionGrid }
-                inputRow
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            bar
+            if model.state == .compose { inputRow }
         }
-        .padding(16)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(width: Self.contentWidth, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
@@ -88,34 +69,62 @@ struct OverlayView: View {
         .onPreferenceChange(OverlayHeightKey.self, perform: onHeightChange)
     }
 
-    // MARK: - Header
+    // MARK: - The bar
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VoiceIndicator(model: model)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(Theme.TypeScale.popupTitle)
-                    .foregroundStyle(Theme.textPrimary)
-                    // Generous, because this is where a full reply lands and
-                    // the window grows to fit it — clipping it here is what
-                    // made conflict explanations unreadable.
-                    .lineLimit(1...8)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textPrimary.opacity(0.55))
-                        .transition(.opacity)
+    private var bar: some View {
+        HStack(spacing: 10) {
+            VoiceIndicator(model: model, size: 32)
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isError ? Color.red.opacity(0.9) : Theme.textPrimary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.textPrimary.opacity(0.55))
+                            .lineLimit(1)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            // Not `.disabled`: that greys the line, and "Listening" must read at full strength.
+            .allowsHitTesting(canOpen)
+            .help(canOpen ? "Open in Tonavo" : "")
+            primaryAction
+            if canOpen && model.hasMore { openButton }
             closeButton
         }
+    }
+
+    /// The one decision this moment needs, if any.
+    @ViewBuilder
+    private var primaryAction: some View {
+        if case .result = model.state {
+            if !model.pendingConfirmations.isEmpty {
+                Button("Confirm", action: onConfirm).buttonStyle(PillActionStyle(prominent: true))
+            } else if model.needsReview {
+                Button("Review", action: onOpen).buttonStyle(PillActionStyle(prominent: true))
+            } else if !model.pendingUndo.isEmpty {
+                Button(model.pendingUndoDirection == .undo ? "Undo" : "Redo", action: onUndo)
+                    .buttonStyle(PillActionStyle(prominent: false))
+            }
+        }
+    }
+
+    private var openButton: some View {
+        Button(action: onOpen) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary.opacity(0.6))
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open in Tonavo")
     }
 
     private var closeButton: some View {
@@ -130,65 +139,40 @@ struct OverlayView: View {
         .accessibilityLabel("Dismiss")
     }
 
-    // MARK: - Type a request
-
-    /// A request can be typed while nothing else is in flight: when the
-    /// pop-up first opens, and after a reply or an error, as a follow-up.
-    private var showsInput: Bool {
+    /// A reply can be opened in the app; a request still in flight can't yet.
+    private var canOpen: Bool {
         switch model.state {
-        case .compose, .result, .error, .connecting, .listening: true
+        case .result, .error: true
         default: false
         }
     }
+
+    private var isError: Bool {
+        if case .error = model.state { return true }
+        return false
+    }
+
+    // MARK: - Type a request
 
     private var isListeningOrConnecting: Bool {
         model.state == .listening || model.state == .connecting
     }
 
-    private var inputPlaceholder: String {
-        switch model.state {
-        case .compose: "Ask Tonavo to plan, find or move anything…"
-        case .connecting, .listening: "Or type instead…"
-        default: "Ask a follow-up…"
-        }
-    }
-
     private var inputRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "sparkle")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.gold)
-            TextField(inputPlaceholder, text: $model.draft)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .focused($isInputFocused)
-            .onSubmit(submitDraft)
-            .onExitCommand(perform: onDismiss)
+            TextField("Ask Tonavo to plan, find or move anything…", text: $model.draft)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($isInputFocused)
+                .onSubmit(submitDraft)
+                .onExitCommand(perform: onDismiss)
             Image(systemName: "return")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary.opacity(0.45))
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var suggestionGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-            ForEach(AskSuggestion.all) { suggestion in
-                Button(suggestion.title) {
-                    model.draft = suggestion.command
-                    isInputFocused = true
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textPrimary.opacity(0.75))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-            }
-        }
         .transition(.opacity)
     }
 
@@ -199,91 +183,9 @@ struct OverlayView: View {
         onSubmitText(text)
     }
 
-    /// Takes the keyboard only when nothing is being said: while listening the
-    /// field waits for the user to click it, so it never interrupts the mic.
+    /// Takes the keyboard whenever the field is showing.
     private func focusInputIfShown() {
-        if showsInput, !isListeningOrConnecting { isInputFocused = true }
-    }
-
-    // MARK: - Openings to pick from
-
-    /// These are real computed openings, not the model's guesses, so they
-    /// are safe to act on directly — tapping one is the same as naming it
-    /// out loud, which the hint keeps offering since the mic is the point.
-    private var slotPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(model.candidateSlots) { slot in
-                Button {
-                    onSelectSlot(slot)
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            // The time leads: when every opening is on the
-                            // same day, repeating the date on each row is
-                            // the only thing that isn't telling you anything.
-                            Text(slotTimeRange(slot))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                            Text(slotDay(slot))
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.textPrimary.opacity(0.6))
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.gold)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.textPrimary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Book \(slotDay(slot)), \(slotTimeRange(slot))")
-            }
-
-            Text("Or just say which one.")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.textPrimary.opacity(0.45))
-        }
-        .transition(.opacity)
-    }
-
-    private var slotTimeZone: TimeZone {
-        TimeZone(identifier: model.timeZoneIdentifier) ?? .autoupdatingCurrent
-    }
-
-    private func slotDay(_ slot: CandidateSlotDTO) -> String {
-        slotDayLabel(slot.start, timeZone: slotTimeZone)
-    }
-
-    private func slotTimeRange(_ slot: CandidateSlotDTO) -> String {
-        slotTimeRangeText(from: slot.start, to: slot.end, timeZone: slotTimeZone)
-    }
-
-    // MARK: - Actions
-
-    /// Full-width and unmistakable rather than a chip tucked beside the
-    /// text — confirming a calendar write is the one moment the overlay
-    /// genuinely needs the user to decide something.
-    private var footerActions: some View {
-        HStack(spacing: 8) {
-            if !model.proposedBlocks.isEmpty {
-                Button("Dismiss", action: onDismiss)
-                    .buttonStyle(OverlayActionStyle(prominent: false))
-                Button(PlanSummary.acceptTitle(count: model.proposedBlocks.count), action: onAcceptPlan)
-                    .buttonStyle(OverlayActionStyle(prominent: true))
-            } else if !model.pendingConfirmations.isEmpty {
-                Button("Cancel", action: onDismiss)
-                    .buttonStyle(OverlayActionStyle(prominent: false))
-                Button("Confirm", action: onConfirm)
-                    .buttonStyle(OverlayActionStyle(prominent: true))
-            } else {
-                Button(model.pendingUndoDirection == .undo ? "Undo" : "Redo", action: onUndo)
-                    .buttonStyle(OverlayActionStyle(prominent: false))
-            }
-        }
+        if model.state == .compose { isInputFocused = true }
     }
 
     // MARK: - State copy
@@ -302,7 +204,7 @@ struct OverlayView: View {
 
     private var subtitle: String? {
         switch model.state {
-        case .listening: "Speak naturally. I'm here."
+        case .listening: "Speak naturally. Return to type."
         case .compose: overlayComposeCopy(hasContext: model.hasConversationContext, shortcutTitle: model.shortcut.title).subtitle
         case .result: model.usageNote
         default: nil
@@ -357,112 +259,57 @@ private func clockText(_ date: Date, in calendar: Calendar, includeMeridiem: Boo
     return includeMeridiem ? "\(body) \(hour >= 12 ? "PM" : "AM")" : body
 }
 
-private struct OverlayActionStyle: ButtonStyle {
+private struct PillActionStyle: ButtonStyle {
     let prominent: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(prominent ? Theme.brand : Theme.textPrimary.opacity(0.85))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(
-                prominent ? Theme.gold : Theme.textPrimary.opacity(0.08),
-                in: RoundedRectangle(cornerRadius: 10)
-            )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(prominent ? Theme.gold : Theme.textPrimary.opacity(0.08), in: Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 
-#Preview("Idle") {
-    OverlayView(model: { let m = OverlayModel(); m.state = .idle; return m }(), onDismiss: {}, onConfirm: {})
+#Preview("Listening") {
+    OverlayView(model: { let m = OverlayModel(); m.state = .listening; return m }(), onDismiss: {}, onConfirm: {})
         .padding(40)
         .background(Theme.background)
-}
-
-#Preview("Listening") {
-    OverlayView(
-        model: {
-            let m = OverlayModel()
-            m.state = .listening
-            return m
-        }(),
-        onDismiss: {},
-        onConfirm: {}
-    )
-    .padding(40)
-    .background(Theme.background)
 }
 
 #Preview("Done") {
     OverlayView(
         model: {
             let m = OverlayModel()
-            m.state = .result(summary: "Done", undoable: true)
+            m.state = .result(summary: "Moved Dentist to Thursday at 11.", undoable: true)
             m.pendingUndo = [["type": .string("update_event")]]
             return m
         }(),
-        onDismiss: {},
-        onConfirm: {}
+        onDismiss: {}, onConfirm: {}
     )
     .padding(40)
     .background(Theme.background)
 }
 
-#Preview("Needs confirmation") {
+#Preview("Suggestions waiting") {
     OverlayView(
         model: {
             let m = OverlayModel()
-            m.state = .result(
-                summary: "That overlaps “Shift” (6:00 PM–10:00 PM), already on your calendar. "
-                    + "Nothing's booked yet — confirm if you want it anyway.",
-                undoable: false
-            )
-            m.pendingConfirmations = [["type": .string("create_event")]]
+            m.state = .result(summary: "Found three AI meetups that fit your week.", undoable: false)
+            m.hasMore = true
+            m.needsReview = true
             return m
         }(),
-        onDismiss: {},
-        onConfirm: {}
+        onDismiss: {}, onConfirm: {}
     )
     .padding(40)
     .background(Theme.background)
 }
 
-#Preview("Choose a time") {
-    OverlayView(
-        model: {
-            let m = OverlayModel()
-            m.state = .result(summary: "I found two openings for your study session.", undoable: false)
-            let calendar = Calendar.current
-            m.candidateSlots = [
-                CandidateSlotDTO(
-                    start: calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 14))!,
-                    end: calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 16))!
-                ),
-                CandidateSlotDTO(
-                    start: calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 10))!,
-                    end: calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 12))!
-                ),
-            ]
-            return m
-        }(),
-        onDismiss: {},
-        onConfirm: {}
-    )
-    .padding(40)
-    .background(Theme.background)
-}
-
-#Preview("Error") {
-    OverlayView(
-        model: {
-            let m = OverlayModel()
-            m.state = .error("Couldn't reach the Tonavo server")
-            return m
-        }(),
-        onDismiss: {},
-        onConfirm: {}
-    )
-    .padding(40)
-    .background(Theme.background)
+#Preview("Compose") {
+    OverlayView(model: { let m = OverlayModel(); m.state = .compose; return m }(), onDismiss: {}, onConfirm: {})
+        .padding(40)
+        .background(Theme.background)
 }

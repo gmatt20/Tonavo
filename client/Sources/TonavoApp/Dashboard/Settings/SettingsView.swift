@@ -26,6 +26,7 @@ struct SettingsView: View {
                     .accessibilityAddTraits(.isHeader)
                 voiceGroup
                 calendarGroup
+                MemorySettingsSection(appState: appState)
                 GooglePermissionsSection(status: appState.googlePermissions, onReconnect: onReconnectGoogle)
                 AccountSettingsSection(
                     isSignedIn: appState.isSignedIn, actions: accountActions,

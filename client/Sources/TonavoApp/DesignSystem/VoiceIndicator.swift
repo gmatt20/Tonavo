@@ -19,6 +19,7 @@ import SwiftUI
 /// image can't do that.
 struct VoiceIndicator: View {
     @ObservedObject var model: OverlayModel
+    var size: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -29,11 +30,11 @@ struct VoiceIndicator: View {
                     // Ring: radius 74, stroke-width 14 of the real asset's
                     // 342-unit viewBox — see sun-glyph.svg.
                     Circle()
-                        .stroke(tint, lineWidth: 44 * 14 / 342)
-                        .frame(width: 44 * 148 / 342, height: 44 * 148 / 342)
+                        .stroke(tint, lineWidth: size * 14 / 342)
+                        .frame(width: size * 148 / 342, height: size * 148 / 342)
                     SunRays()
                         .fill(tint)
-                        .frame(width: 44, height: 44)
+                        .frame(width: size, height: size)
                         .scaleEffect(isPulsing ? 1 + 0.06 * sin(t * 3.6) : 1)
                 }
                 .rotationEffect(isRotating ? .degrees(t.truncatingRemainder(dividingBy: 9) / 9 * 360) : .zero)
@@ -41,7 +42,7 @@ struct VoiceIndicator: View {
             }
             .foregroundStyle(tint)
         }
-        .frame(width: 44, height: 44)
+        .frame(width: size, height: size)
         .animation(.smooth(duration: 0.35), value: tint)
         .accessibilityHidden(true) // decorative; the headline text next to it carries the state
     }

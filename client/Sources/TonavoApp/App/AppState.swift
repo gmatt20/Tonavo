@@ -10,6 +10,7 @@ final class AppState: ObservableObject {
     private static let selectedMicrophoneUIDKey = "selectedMicrophoneUID"
     private static let timeZoneOverrideKey = "timeZoneOverride"
     private static let hiddenCalendarIDsKey = "hiddenCalendarIDs"
+    private static let rememberedFactsKey = "rememberedFacts"
 
     var onShortcutChangeRequested: ((VoiceShortcut) throws -> Void)?
     @Published var isRecordingShortcut = false
@@ -31,6 +32,9 @@ final class AppState: ObservableObject {
             throw error
         }
     }
+
+    /// The current conversation, as the side panel shows it.
+    let assistant = AssistantThread()
 
     @Published var isSignedIn = false
     /// Which of Tonavo's Google permissions are granted — nil until the server
@@ -88,6 +92,10 @@ final class AppState: ObservableObject {
     /// dashed ghost blocks until the user accepts or dismisses the plan.
     /// Cleared on the same triggers as `highlightedSlots`.
     @Published var proposedBlocks: [ProposedBlockDTO] = []
+    /// Where suggested changes would put events — drawn on the calendar until
+    /// the user applies or moves past them. Separate from a plan's blocks,
+    /// which are booked together by "Add to my calendar".
+    @Published var suggestedBlocks: [ProposedBlockDTO] = []
 
     /// Off by default — opt in rather than silently changing existing
     /// (visual-only) behavior. Persisted so it survives relaunches.
@@ -99,6 +107,27 @@ final class AppState: ObservableObject {
     /// feature shipped at all. Everything that asks the server for audio or
     /// plays it goes through this, not the raw setting.
     var wantsSpokenReplies: Bool { FeatureFlags.spokenReplies && speakRepliesEnabled }
+
+    /// What Tonavo remembers about the user — kept on this Mac, sent with every
+    /// request, and editable in Settings. Nothing about the user is stored on
+    /// the server.
+    @Published private(set) var rememberedFacts: [String] = []
+
+    func applyMemory(_ update: MemoryUpdateDTO) {
+        let forget = Set(update.forget)
+        var facts = rememberedFacts.filter { !forget.contains($0) }
+        for fact in update.remember where !facts.contains(fact) { facts.append(fact) }
+        setRememberedFacts(facts)
+    }
+
+    func forgetFact(_ fact: String) {
+        setRememberedFacts(rememberedFacts.filter { $0 != fact })
+    }
+
+    private func setRememberedFacts(_ facts: [String]) {
+        rememberedFacts = Array(facts.suffix(30))
+        defaults.set(rememberedFacts, forKey: Self.rememberedFactsKey)
+    }
 
     /// The Core Audio device UID the user explicitly picked in Settings, if
     /// any — `nil` means "no preference," which `AudioCapture` treats as
@@ -117,6 +146,8 @@ final class AppState: ObservableObject {
     @Published var timeZoneOverride: String? {
         didSet { defaults.set(timeZoneOverride, forKey: Self.timeZoneOverrideKey) }
     }
+
+    var effectiveTimeZone: TimeZone { TimeZone(identifier: effectiveTimeZoneIdentifier) ?? .autoupdatingCurrent }
 
     /// What's actually sent to the server with every command.
     var effectiveTimeZoneIdentifier: String {
@@ -157,6 +188,7 @@ final class AppState: ObservableObject {
         self.defaults = defaults
         voiceShortcut = VoiceShortcut.restore(defaults.string(forKey: Self.voiceShortcutKey))
         speakRepliesEnabled = defaults.bool(forKey: Self.speakRepliesKey)
+        rememberedFacts = defaults.stringArray(forKey: Self.rememberedFactsKey) ?? []
         selectedMicrophoneUID = defaults.string(forKey: Self.selectedMicrophoneUIDKey)
         timeZoneOverride = defaults.string(forKey: Self.timeZoneOverrideKey)
         hiddenCalendarIDs = Set(defaults.stringArray(forKey: Self.hiddenCalendarIDsKey) ?? [])

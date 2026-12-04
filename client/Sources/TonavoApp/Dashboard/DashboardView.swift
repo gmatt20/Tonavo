@@ -61,6 +61,11 @@ struct DashboardView: View {
                         if appState.calendarSyncFailed { CalendarOfflineNotice() }
                         content
                     }
+                    AssistantPanelSlot(
+                        thread: appState.assistant, shortcut: appState.voiceShortcut, timeZone: appState.effectiveTimeZone,
+                        undoable: Dictionary(uniqueKeysWithValues: appState.history.filter { !$0.undo.isEmpty }
+                            .map { ($0.id, $0.undoDirection) })
+                    )
                 }
             } else {
                 connectCard
@@ -103,7 +108,7 @@ struct DashboardView: View {
             anchor: appState.focusAnchor, mode: appState.calendarViewMode,
             subtitle: TodaySummary.line(for: appState.visibleTodayEvents), isLoading: appState.isLoadingCalendar,
             onModeChange: onCalendarModeChange,
-            onNavigate: onCalendarNavigate, onToday: onCalendarToday, onAsk: onAskRequested,
+            onNavigate: onCalendarNavigate, onToday: onCalendarToday, onAsk: appState.assistant.toggle,
             voiceShortcut: appState.voiceShortcut, isVoiceActive: appState.isVoiceActive
         )
         // Clears the traffic lights, which float over the top of this column.
@@ -111,6 +116,33 @@ struct DashboardView: View {
         .padding(.horizontal, Theme.Spacing.margin)
         .padding(.bottom, 12)
         .background(Theme.background)
+    }
+
+    // MARK: - The conversation beside the calendar
+
+    /// Observes the thread itself, so opening the panel or a new reply redraws
+    /// only this column, not the whole dashboard.
+    private struct AssistantPanelSlot: View {
+        @ObservedObject var thread: AssistantThread
+        let shortcut: VoiceShortcut
+        let timeZone: TimeZone
+        let undoable: [UUID: UndoDirection]
+
+        var body: some View {
+            HStack(spacing: 0) {
+                if thread.isPanelOpen {
+                    Divider().overlay(Theme.border.opacity(0.6))
+                    AssistantPanel(thread: thread, shortcut: shortcut, timeZone: timeZone, undoable: undoable)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: thread.isPanelOpen)
+            .background {
+                Button("Toggle conversation", action: thread.toggle)
+                    .keyboardShortcut("j", modifiers: .command)
+                    .hidden()
+            }
+        }
     }
 
     // MARK: - Signed out: one job, get connected

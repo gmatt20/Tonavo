@@ -5,7 +5,7 @@ import Foundation
 /// encodable so an action the server sent can be handed straight back to it
 /// unchanged — e.g. POSTing a `needs_confirmation` action to /actions/confirm
 /// once the user approves it.
-enum JSONValue: Codable, Sendable {
+enum JSONValue: Codable, Sendable, Equatable {
     case string(String)
     case number(Double)
     case bool(Bool)

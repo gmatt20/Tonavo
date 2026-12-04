@@ -39,16 +39,14 @@ final class OverlayModel: ObservableObject {
     /// Whether tapping Undo right now would undo or redo — drives the
     /// button's label.
     @Published var pendingUndoDirection: UndoDirection = .undo
-    /// Real open slots from the last find_free_time, offered as something
-    /// to pick rather than only highlighted on the Dashboard grid behind
-    /// the overlay — the user is looking here, not there.
-    @Published var candidateSlots: [CandidateSlotDTO] = []
-    /// Blocks the planner proposed for a plan_week command, shown in the
-    /// overlay as an accept/adjust affordance and painted as ghost blocks on
-    /// the Dashboard behind it. Empty except right after a plan is proposed.
-    @Published var proposedBlocks: [ProposedBlockDTO] = []
     /// A heads-up that an allowance is nearly spent, shown under the result.
     @Published var usageNote: String?
+    /// The reply has more than its one line — details, sources, suggestions,
+    /// a plan or openings — so tapping it opens the conversation in the app.
+    @Published var hasMore = false
+    /// Something in the app is waiting on the user: suggestions to apply, a
+    /// plan to accept, an opening to pick.
+    @Published var needsReview = false
     /// The user's own timezone, so a slot shows the time they'd actually
     /// turn up at. Mirrors `AppState.effectiveTimeZoneIdentifier`, which
     /// may be an explicit Settings override rather than the system zone.
