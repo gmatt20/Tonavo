@@ -215,8 +215,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let signIn = NSMenuItem(title: "Sign in with Google…", action: #selector(signInWithGoogle), keyEquivalent: "")
         signIn.target = self
 
+        let talk = NSMenuItem(title: "Talk to Tonavo…", action: #selector(openConversationToType), keyEquivalent: "")
+        talk.target = self
+
         let menu = NSMenu()
         menu.addItem(openWindow)
+        menu.addItem(talk)
         let setup = NSMenuItem(title: "Set Up Tonavo…", action: #selector(showOnboarding), keyEquivalent: "")
         setup.target = self
         menu.addItem(setup)
@@ -230,6 +234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openMainWindow() {
+        showPrimaryWindow()
+    }
+
+    /// The conversation beside the calendar, with the keyboard in its text field.
+    @objc private func openConversationToType() {
+        appState.assistant.openToType()
         showPrimaryWindow()
     }
 

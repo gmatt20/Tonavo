@@ -23,7 +23,7 @@ struct AssistantPanel: View {
             } else {
                 conversation
             }
-            AssistantComposer(shortcut: shortcut, focusToken: thread.focusedEntryID, onSubmit: actions.submit)
+            AssistantComposer(shortcut: shortcut, focusToken: thread.composeToken, onSubmit: actions.submit)
                 .padding(16)
         }
         .frame(width: Self.width)

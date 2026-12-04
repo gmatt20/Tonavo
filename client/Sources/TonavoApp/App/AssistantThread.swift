@@ -42,6 +42,8 @@ final class AssistantThread: ObservableObject {
     @Published var isPanelOpen = false
     /// The entry to scroll to when the panel opens — set by tapping the pill.
     @Published var focusedEntryID: UUID?
+    /// Changes whenever the panel should put the keyboard in its text field.
+    @Published private(set) var composeToken = UUID()
     private var conversationID: UUID?
 
     var latest: Entry? { entries.last }
@@ -120,6 +122,12 @@ final class AssistantThread: ObservableObject {
 
     func toggle() {
         if isPanelOpen { isPanelOpen = false } else { open(focusing: nil) }
+    }
+
+    /// Opens the panel ready to type a request.
+    func openToType() {
+        open(focusing: nil)
+        composeToken = UUID()
     }
 
     func open(focusing id: UUID?) {

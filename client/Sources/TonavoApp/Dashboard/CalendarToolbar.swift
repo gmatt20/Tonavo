@@ -12,7 +12,10 @@ struct CalendarToolbar: View {
     var onModeChange: (CalendarViewMode) -> Void
     var onNavigate: (Int) -> Void
     var onToday: () -> Void
+    /// Opens the conversation beside the calendar, ready to type.
     var onAsk: () -> Void
+    /// Shows or hides the conversation.
+    var onTogglePanel: () -> Void = {}
     var voiceShortcut: VoiceShortcut = .rightOption
     var isVoiceActive = false
 
@@ -47,7 +50,8 @@ struct CalendarToolbar: View {
                 }
             }
             .buttonStyle(.bordered)
-            .accessibilityHint("Opens Tonavo to type or speak a request. Or press \(voiceShortcut.title).")
+            .help("Talk to Tonavo in the side panel")
+            .accessibilityHint("Opens the conversation to type a request. Or press \(voiceShortcut.title) to speak.")
             Menu {
                 ForEach(CalendarViewMode.allCases, id: \.self) { option in
                     Button {
@@ -78,6 +82,11 @@ struct CalendarToolbar: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
+            .help("Open in Google Calendar")
+            Button("Conversation", systemImage: "sidebar.right", action: onTogglePanel)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Show or hide the conversation (⌘J)")
         }
         .controlSize(.regular)
     }
