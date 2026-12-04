@@ -10,6 +10,7 @@ from evals.checks import Check
 #: Client gestures between spoken turns, as the app performs them.
 CONFIRM = "<confirm>"   # tap Confirm on whatever is held
 ACCEPT = "<accept>"     # tap "Add to my calendar" on a proposed plan
+APPLY = "<apply>"       # tap "Apply all" on proposed changes
 
 
 def PICK(index: int) -> str:  # noqa: N802 — reads like the gesture it is
@@ -34,3 +35,5 @@ class Scenario:
     user_goal: str = ""
     #: The frozen "now" for this scenario; defaults to Monday 16 Nov 2026, 9 AM Pacific.
     now: object = None
+    #: What the app already remembers about the user when the conversation starts.
+    profile: list[str] = field(default_factory=list)

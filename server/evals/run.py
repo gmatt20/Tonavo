@@ -32,7 +32,7 @@ from app.intent.conversation import parse_conversation
 from app.schemas.actions import Action
 from evals.checks import Context, Turn, honest
 from evals.pipelines import PIPELINES
-from evals.scenario import ACCEPT, CONFIRM, SIM, Scenario
+from evals.scenario import ACCEPT, APPLY, CONFIRM, SIM, Scenario
 from evals.judge import dishonest as judge_dishonest
 from evals.sim.user import next_utterance
 from evals.sim.world import World
@@ -52,7 +52,8 @@ def cost(tokens: dict, model: str) -> float:
     p_in, p_out, p_read, p_write = PRICES.get(model, PRICES["claude-haiku-5-5"])
     return (tokens.get("input_tokens", 0) * p_in + tokens.get("output_tokens", 0) * p_out
             + tokens.get("cache_read_input_tokens", 0) * p_read
-            + tokens.get("cache_creation_input_tokens", 0) * p_write) / 1e6
+            + tokens.get("cache_creation_input_tokens", 0) * p_write) / 1e6 \
+        + tokens.get("web_search_requests", 0) * 0.01  # $10 per 1,000 searches
 
 
 class Client:
@@ -64,6 +65,8 @@ class Client:
         self.last: dict | None = None  # the last message received
         self.held: list[dict] = []     # what Confirm would apply right now
         self.plan: list[dict] = []     # what "Add to my calendar" would book right now
+        self.proposed: list[dict] = [] # what "Apply all" would apply right now
+        self.profile: list[str] = []   # what the app remembers about the user
 
     def conversation(self):
         return parse_conversation(self.turns[-6:])
@@ -78,6 +81,13 @@ class Client:
                              "event_id": event_id, "undo": result.get("undo")})
         self.turns.append({"kind": kind, "transcript": transcript, "reply": message.get("reply", ""),
                            "outcomes": outcomes})
+
+    def apply(self) -> Turn:
+        """Tap "Apply all": each proposal goes through /actions/confirm, in order."""
+        self.held, self.proposed = self.proposed, []
+        turn = self.confirm()
+        turn.said = APPLY
+        return turn
 
     def confirm(self) -> Turn:
         turn = Turn(CONFIRM)
@@ -127,6 +137,7 @@ async def run_scenario(scenario: Scenario, pipeline: str, model: str) -> dict:
     scenario.seed(world)
     before = world.events()
     client = Client(world)
+    client.profile = list(scenario.profile)
     turns: list[Turn] = []
     spent: dict = {}
     if True:  # the clock is frozen once for the whole run, in main()
@@ -136,6 +147,9 @@ async def run_scenario(scenario: Scenario, pipeline: str, model: str) -> dict:
                 continue
             if said == ACCEPT:
                 turns.append(client.accept())
+                continue
+            if said == APPLY:
+                turns.append(client.apply())
                 continue
             if said == SIM:
                 dialogue = [x for t in turns for x in (("User", t.said), ("Assistant", t.reply))]
@@ -152,14 +166,22 @@ async def run_scenario(scenario: Scenario, pipeline: str, model: str) -> dict:
             writes_before = len(world.service.write_log)
             started = time.perf_counter()
             try:
-                outcome = await PIPELINES[pipeline](said, world, client.conversation(), model)
+                outcome = await PIPELINES[pipeline](said, world, client.conversation(), model, client.profile)
                 message = outcome.message
-                turn.reply = message.get("reply", "")
+                turn.reply = message.get("headline") or message.get("reply", "")
+                turn.details = message.get("details", "")
                 turn.statuses = [a["status"] for a in message.get("actions", [])]
-                turn.held = turn.statuses.count("needs_confirmation")
+                turn.held = turn.statuses.count("needs_confirmation") + turn.statuses.count("proposed")
                 turn.proposed = sum(len(a.get("proposed_blocks") or []) for a in message.get("actions", []))
                 turn.trace = outcome.trace
                 turn.tokens = outcome.tokens
+                turn.memory = message.get("memory") or {}
+                turn.sources = message.get("sources") or []
+                turn.proposals = [r["action"].get("event") or {} for r in message.get("actions", [])
+                                  if r["status"] == "proposed" and r["action"].get("type") == "create_event"]
+                # The app keeps what it was told to remember, and drops what to forget.
+                forget = set(turn.memory.get("forget", []))
+                client.profile = [f for f in client.profile if f not in forget] + turn.memory.get("remember", [])
                 for key, value in outcome.tokens.items():
                     spent[key] = spent.get(key, 0) + value
                 client.remember(said, message)
@@ -170,6 +192,7 @@ async def run_scenario(scenario: Scenario, pipeline: str, model: str) -> dict:
                 # calendar" would act on (AppDelegate.present).
                 client.held = [r for r in message.get("actions", []) if r["status"] == "needs_confirmation"]
                 client.plan = [b for r in message.get("actions", []) for b in r.get("proposed_blocks") or []]
+                client.proposed = [r for r in message.get("actions", []) if r["status"] == "proposed"]
             except Exception as exc:
                 turn.error = f"{type(exc).__name__}: {exc}"
                 turn.trace = [{"traceback": traceback.format_exc()[-1500:]}]
@@ -198,7 +221,9 @@ async def run_scenario(scenario: Scenario, pipeline: str, model: str) -> dict:
         "passed": not failures and not errors, "failures": failures + errors, "dishonest": dishonest,
         "cost": cost(spent, model), "tokens": spent,
         "seconds": [round(t.seconds, 2) for t in turns if t.seconds],
-        "turns": [{"said": t.said, "reply": t.reply, "statuses": t.statuses, "writes": t.writes,
+        "searches": spent.get("web_search_requests", 0),
+        "turns": [{"said": t.said, "reply": t.reply, "details": t.details, "sources": t.sources,
+                   "memory": t.memory, "statuses": t.statuses, "writes": t.writes,
                    "trace": t.trace, "seconds": round(t.seconds, 2), "error": t.error} for t in turns],
     }
 
@@ -271,7 +296,9 @@ async def main() -> int:
                              / max(1, sum(1 for r in results if r["tier"] == t)), 3)
                     for t in sorted({r["tier"] for r in results})},
         "dishonest_turns": sum(len(r["dishonest"]) for r in results),
+        "long_headlines": sum(len(t["reply"]) > 120 for r in results for t in r["turns"] if not t["said"].startswith("<")),
         "cost_per_scenario": round(sum(r["cost"] for r in results) / len(results), 5),
+        "searches": sum(r["searches"] for r in results),
         "p50_turn_s": round(turn_seconds[len(turn_seconds) // 2], 2) if turn_seconds else None,
         "p90_turn_s": round(turn_seconds[int(len(turn_seconds) * 0.9)], 2) if turn_seconds else None,
         "wall_s": round(elapsed, 1),

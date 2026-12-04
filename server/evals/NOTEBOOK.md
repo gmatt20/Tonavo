@@ -250,13 +250,50 @@ justified until a harder set shows a gap. The bottleneck was architecture.
 Final regression, every set (87 scenarios ×2): **98.9%**, t1/t2/t4 100%,
 t3 97%, zero dishonest turns, $0.0008 per scenario, p50 2.3 s / p90 4.2 s.
 
+## Iteration 6 — talking back, suggesting, and the web (2026-12-03)
+
+The agent could act; it couldn't talk back well (paragraphs in a pop-up),
+couldn't offer things without doing them, and couldn't look anything up.
+Four batches, each measured:
+
+- **S1, reply contract.** `say` takes a one-line `headline` and optional
+  `details`. The loop enforces it (`shape_reply`): an over-long headline keeps
+  its first real sentence (abbreviations such as "Dr." are not sentence ends),
+  and the rest moves to details. New metric `long_headlines`: 0 since. The
+  full regression held at 98.9%.
+- **S2, suggestions** (`propose_changes`, new held-out `suggest` set, 93.3% on
+  first run). Suggestions are built exactly like real changes but recorded as
+  `proposed` with a calendar `preview`. They must fit the calendar and each
+  other unless `allow_clash` (alternatives). `confirm_pending` applies them
+  after a yes. Every result now carries a server-written `label` (for change
+  cards), built from what executed, never from the model's words.
+- **S3/S4, web and memory** (new `web` set). Anthropic's server tools
+  `web_search` and `web_fetch`, offered only while the user has search budget
+  (`rate_limit.can_search`) and counted from `usage.server_tool_use`.
+  `pause_turn` is continued. Sources come back to the app, preferring pages
+  actually fetched. A web-derived proposal must carry a `link`. `remember` and
+  `forget` return memory to the app, which stores the facts and sends them
+  back as `profile`; the server keeps nothing. First run 62.5%. The fixes were
+  "book it when asked" (not propose), links required, and an empty-profile
+  signal. Second run 93.8%.
+- **Relative edits.** `shift_minutes` / `extend_minutes` replace the model's
+  arithmetic, which shortened a yoga event. A "following" scope ignored
+  `shift_minutes`, and the fast-path reply claimed 10:00 while 9:30 had been
+  set. The relative change is now computed before the scope branch, "Done"
+  results state the resulting times, and a regression test covers it.
+
+Sonnet 5.5 on the web set: 93.8%, the same as Haiku, at 4.5× the cost. Haiku stays.
+
+Final regression, every set (100 scenarios ×2): **97.5%**, zero dishonest
+turns, zero long headlines, $0.002 per scenario (search included), 16 searches.
+
 ## Scoreboard
 
-| | core | frontier | frontier2 | frontier3 |
-|---|---|---|---|---|
-| one-shot (production before) | 64.6% | 45% | — | — |
-| agent, first run on the set | 93.9% | 75% | 81.6% | 78.6% |
-| agent, end of this session | ~99% | ~99% | ~99% | ~97% |
+| | core | frontier | frontier2 | frontier3 | suggest | web |
+|---|---|---|---|---|---|---|
+| one-shot (production before) | 64.6% | 45% | — | — | — | — |
+| agent, first run on the set | 93.9% | 75% | 81.6% | 78.6% | 93.3% | 62.5% |
+| agent, latest | ~99% | ~99% | ~99% | ~97% | ~93% | ~94% |
 
 ## Decisions in effect
 
@@ -265,6 +302,11 @@ t3 97%, zero dishonest turns, $0.0008 per scenario, p50 2.3 s / p90 4.2 s.
 - New capabilities live in the executor and tools, never in the one-shot
   schema (`SkipJsonSchema`), so the fallback path is unchanged.
 - Voice confirmation is gated on the user's own words, server-side.
+- Replies are a headline plus details. The pill shows the headline; the app's
+  conversation panel shows the rest, the change cards (from `label`) and the
+  suggestions to apply.
+- Web tools are behind a per-user daily search budget and a global one.
+  Memory lives on the user's Mac, never on the server.
 - Prompt changes are made only with a measured before/after; three times this
   session a reasonable-sounding rule over-reached and the numbers caught it.
 
@@ -285,6 +327,10 @@ t3 97%, zero dishonest turns, $0.0008 per scenario, p50 2.3 s / p90 4.2 s.
 - **Eval coverage**: no audio — speech-recognition errors are simulated in
   text. Next: a garbled-transcript set generated from real Deepgram output,
   and Deepgram keyterm hints from the user's event titles.
+- **Web**: `w-ask-interests` spends a search before asking for interests;
+  the order should be to ask first. Event research relies on search snippets
+  plus one or two fetches, and dates on aggregator pages are sometimes stale.
+- **"Do the rest" after a single edit** still sometimes asks instead of acting.
 - **Simulated-user variance**: SIM scenarios are noisier; consider a stronger
   simulator model or fixed seeds for the user's phrasing.
 

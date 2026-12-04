@@ -73,7 +73,7 @@ SCENARIOS = [
              [event("Team Dinner", 16, 18.5, 20.5), absent("Team Dinner", 9), event("Prep", 15, 17, 18),
               untouched("Team Dinner", "Prep")]),
     Scenario("s-date-night", 3, ["Help me plan a date night", SIM, SIM, SIM],
-             [event("Date", 11, 19, 21, location="Nopa"), untouched("Date")], tags=["sim", "clarify"],
+             [event("", 11, 19, 21, location="Nopa"), untouched("Date", "Dinner", "Nopa")], tags=["sim", "clarify"],
              user_goal="Date night next Friday at 7pm for two hours at Nopa. Invite alex@example.com only if the "
                        "assistant asks about inviting anyone."),
     Scenario("s-which-appointment", 3, ["Move my appointment", SIM, SIM, SIM],

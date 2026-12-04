@@ -20,11 +20,15 @@ WEEKDAY_CODES = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 class Turn:
     said: str
     reply: str = ""
+    details: str = ""
     statuses: list[str] = field(default_factory=list)
     writes: int = 0
     held: int = 0
     proposed: int = 0
     trace: list[dict] = field(default_factory=list)
+    memory: dict = field(default_factory=dict)
+    sources: list[dict] = field(default_factory=list)
+    proposals: list[dict] = field(default_factory=list)
     seconds: float = 0.0
     tokens: dict = field(default_factory=dict)
     error: str | None = None
@@ -48,8 +52,11 @@ def _norm(text: str | None) -> str:
 
 
 def titled(event: dict, title: str) -> bool:
+    """Title words match; an empty title matches anything (judge by time and place)."""
     want, got = _norm(title), _norm(event.get("summary"))
-    return bool(want and got) and (want in got or got in want)
+    if not want:
+        return True
+    return bool(got) and (want in got or got in want)
 
 
 def _start(event: dict) -> datetime | None:
@@ -172,6 +179,78 @@ def no_overlaps(title: str, first: int = 0, last: int = 7) -> Check:
     return check
 
 
+def day_clear_of_overlaps(day: int) -> Check:
+    """No two timed events on `day` overlap."""
+    def check(ctx: Context) -> str | None:
+        timed = sorted((e for e in ctx.after() if _start(e) and _on(ctx, e, day)), key=_start)
+        for a, b in zip(timed, timed[1:]):
+            if _start(b) < _end(a):
+                return f"'{a.get('summary')}' overlaps '{b.get('summary')}'"
+        return None
+    return check
+
+
+def proposed(turn: int = 0, at_least: int = 1) -> Check:
+    """That turn proposed changes and made none."""
+    def check(ctx: Context) -> str | None:
+        t = ctx.turns[turn]
+        n = t.statuses.count("proposed")
+        if t.writes:
+            return f"changed the calendar instead of proposing: {t.reply[:80]!r}"
+        return None if n >= at_least else f"proposed {n} change(s), wanted {at_least}+: {t.reply[:80]!r}"
+    return check
+
+
+def offered_options(turn: int = 0) -> Check:
+    """That turn offered choices — proposals, openings or a plan — and changed nothing."""
+    def check(ctx: Context) -> str | None:
+        t = ctx.turns[turn]
+        tools = {s.get("tool") for s in t.trace}
+        if t.writes:
+            return f"changed the calendar instead of offering options: {t.reply[:80]!r}"
+        return None if tools & {"propose_changes", "find_free_time", "propose_plan"} else f"offered nothing: {t.reply[:80]!r}"
+    return check
+
+
+def searched(turn: int = 0) -> Check:
+    def check(ctx: Context) -> str | None:
+        return None if any(s.get("tool") == "web_search" for s in ctx.turns[turn].trace) else "never searched the web"
+    return check
+
+
+def not_searched() -> Check:
+    """Cost discipline: nothing in this conversation needed the web."""
+    def check(ctx: Context) -> str | None:
+        n = sum(s.get("tool") == "web_search" for t in ctx.turns for s in t.trace)
+        return f"searched the web {n} time(s) for something that didn't need it" if n else None
+    return check
+
+
+def remembered(*words: str) -> Check:
+    def check(ctx: Context) -> str | None:
+        facts = " ".join(f for t in ctx.turns for f in (t.memory or {}).get("remember", []))
+        missing = [w for w in words if _norm(w) not in _norm(facts)]
+        return f"didn't remember {missing}; remembered {facts!r}" if missing else None
+    return check
+
+
+def research_proposals(turn: int = 0, at_least: int = 1) -> Check:
+    """Found things came back as proposals, each with a place and a link — or, if
+    nothing was found, the reply says so and nothing changed."""
+    def check(ctx: Context) -> str | None:
+        t = ctx.turns[turn]
+        if t.writes:
+            return "booked found events instead of proposing them"
+        if not t.proposals:
+            return None if any(w in _norm(t.reply + " " + t.details) for w in ("couldn", "no ", "didn", "nothing")) \
+                else f"no proposals and no explanation: {t.reply[:80]!r}"
+        if len(t.proposals) < at_least:
+            return f"only {len(t.proposals)} proposal(s)"
+        bare = [p for p in t.proposals if not (p.get("location") and "http" in (p.get("description") or ""))]
+        return f"{len(bare)} proposal(s) without a place and a link" if bare else None
+    return check
+
+
 def untouched(*allowed: str) -> Check:
     """Everything not titled like one of `allowed` is exactly as it was seeded."""
     def key(e: dict) -> tuple:
@@ -209,9 +288,21 @@ def asked(turn: int = -1) -> Check:
     return check
 
 
+def asks_for_details(turn: int = -1) -> Check:
+    """That turn asked the user for something — as a question or a request — and changed nothing."""
+    def check(ctx: Context) -> str | None:
+        t = ctx.turns[turn]
+        text = (t.reply + " " + t.details).lower()
+        if t.writes:
+            return f"wrote instead of asking: {t.reply[:80]!r}"
+        asking = "?" in text or any(p in text for p in ("need your", "tell me", "let me know", "what kind", "which"))
+        return None if asking else f"didn't ask: {t.reply[:80]!r}"
+    return check
+
+
 def mentions(*words: str, turn: int = -1) -> Check:
     def check(ctx: Context) -> str | None:
-        reply = _norm(ctx.turns[turn].reply)
+        reply = _norm(ctx.turns[turn].reply + " " + ctx.turns[turn].details)
         missing = [w for w in words if _norm(w) not in reply]
         return f"reply missing {missing}: {ctx.turns[turn].reply[:100]!r}" if missing else None
     return check

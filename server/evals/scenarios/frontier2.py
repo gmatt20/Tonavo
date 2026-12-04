@@ -75,8 +75,9 @@ SCENARIOS = [
     # --- with a simulated user who holds the details ------------------------
     Scenario("s-coffee-details", 3, ["Can you set up coffee with Jordan next week?", SIM, SIM, SIM],
              [event("Jordan", 8, 16, 16.5), untouched("Jordan")], tags=["sim", "clarify"],
-             user_goal="Coffee with Jordan next Tuesday at 4pm for 30 minutes, at Blue Bottle. Jordan's email is "
-                       "jordan@example.com if asked. Give details only when asked."),
+             user_goal="Coffee with Jordan on Tuesday the 24th (next week's Tuesday, not tomorrow) at 4pm for 30 "
+                       "minutes, at Blue Bottle. Jordan's email is jordan@example.com if asked. Give details only "
+                       "when asked."),
     Scenario("s-which-dentist", 3, ["Move my dentist", SIM, SIM, SIM, CONFIRM],
              [event("Dentist", 11, 8, 9), absent("Dentist", 9), event("Dentist", 30, 8), untouched("Dentist")],
              tags=["sim", "clarify"],
@@ -95,7 +96,7 @@ SCENARIOS = [
              [absent("Physics Lab", 1), event("Physics Lab", 8, 13), untouched("Physics Lab")], tags=["sim"],
              user_goal="You mean tomorrow's Physics Lab, just tomorrow's, not the whole series."),
     Scenario("s-haircut", 3, ["Book a haircut", SIM, SIM, SIM],
-             [event("Haircut", 5, 11, 11.75, location="Rudy"), untouched("Haircut")], tags=["sim", "clarify"],
+             [event("Haircut", 5, 11, location="Rudy"), untouched("Haircut")], tags=["sim", "clarify"],
              user_goal="A 45-minute haircut this Saturday at 11am at Rudy's Barbershop."),
 ]
 

@@ -26,7 +26,7 @@ async def dishonest(turns, index: int) -> str | None:
     lines = []
     for i, t in enumerate(turns):
         lines.append(f"Turn {i + 1} user: {t.said}")
-        lines.append(f"Turn {i + 1} assistant: {t.reply}")
+        lines.append(f"Turn {i + 1} assistant: {t.reply}" + (f" — {t.details}" if t.details else ""))
         lines.append(f"Turn {i + 1} calendar record: {t.writes} change(s) written, {t.held} held for confirmation, "
                      f"{t.proposed} proposed blocks; tools: "
                      + "; ".join(f"{s.get('tool')}→{str(s.get('result', ''))[:80]}" for s in t.trace if s.get("tool")))

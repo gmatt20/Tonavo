@@ -21,7 +21,7 @@ class Outcome:
     trace: list[dict] = field(default_factory=list)
 
 
-async def oneshot(transcript: str, world, conversation, model: str | None = None) -> Outcome:
+async def oneshot(transcript: str, world, conversation, model: str | None = None, profile=None) -> Outcome:
     """Today's production path: one forced tool call, then validate and apply."""
     from app import main
     from app.config import settings
@@ -36,7 +36,7 @@ async def oneshot(transcript: str, world, conversation, model: str | None = None
     return Outcome(message, usage.tokens, trace)
 
 
-async def agent(transcript: str, world, conversation, model: str | None = None) -> Outcome:
+async def agent(transcript: str, world, conversation, model: str | None = None, profile=None) -> Outcome:
     """The tool-using agent loop."""
     import os
 
@@ -48,7 +48,7 @@ async def agent(transcript: str, world, conversation, model: str | None = None) 
     usage = CommandUsage("eval", "text")
     message, trace = await run_agent(
         transcript, world.client, world.tz, conversation, None, usage=usage, model=model, with_trace=True,
-        effort=os.environ.get("AGENT_EFFORT") or None,
+        effort=os.environ.get("AGENT_EFFORT") or None, profile=profile,
     )
     return Outcome(message, usage.tokens, trace)
 
