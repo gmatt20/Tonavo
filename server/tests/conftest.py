@@ -1,6 +1,8 @@
 import pytest
 
-from app.rate_limit import command_limiter, global_limiter, voice_limiter
+from app.rate_limit import (
+    command_limiter, global_limiter, global_search_limiter, search_limiter, voice_limiter,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -8,7 +10,7 @@ def fresh_rate_limits():
     """The limiters are module-level, so without this one test's commands
     would count against the next test's user.
     """
-    limiters = (command_limiter, voice_limiter, global_limiter)
+    limiters = (command_limiter, voice_limiter, global_limiter, search_limiter, global_search_limiter)
     for limiter in limiters:
         limiter.clear()
     yield

@@ -11,18 +11,23 @@ reply, focus_window), so the app doesn't change.
 
 from __future__ import annotations
 
+import re
+
 from collections.abc import Awaitable, Callable
 
 from anthropic import AsyncAnthropic
 
 from app.agent.prompt import SYSTEM_PROMPT
 from app.agent.session import AgentSession
-from app.agent.tools import TOOLS
+from app.agent.tools import TOOLS, web_tools
+from app.rate_limit import can_search, spend_searches
 from app.config import settings
 from app.intent.claude import _add_usage, _usage_counts
 from app.intent.conversation import ConversationTurn
 
-MAX_STEPS = 8
+MAX_STEPS = 10
+#: The pill shows one line; anything longer moves into details.
+HEADLINE_MAX = 120
 
 
 class AgentUnavailable(Exception):
@@ -42,6 +47,9 @@ _STATUS = {
     "propose_plan": "Planning it out…",
     "undo_change": "Putting it back…",
     "confirm_pending": "Confirming…",
+    "propose_changes": "Working out some options…",
+    "remember": "Noting that…",
+    "forget": "Forgetting that…",
 }
 
 
@@ -101,6 +109,58 @@ def _focus_window(results: list[dict]) -> dict | None:
     return {"start": min(times), "end": max(times)} if times else None
 
 
+_ABBREVIATIONS = {"dr", "mr", "mrs", "ms", "prof", "st", "ave", "vs", "etc", "e.g", "i.e", "a.m", "p.m", "jr", "sr"}
+
+
+def _first_sentence_end(text: str) -> int:
+    """Index just past the first real sentence end, or -1. "Dr. Patel" is not one."""
+    for match in re.finditer(r"[.!?](?=\s+[A-Z0-9\"'(])", text):
+        word = re.search(r"([A-Za-z.]+)$", text[: match.start()])
+        if match.group() == "." and word and (word.group(1).lower() in _ABBREVIATIONS or len(word.group(1)) == 1):
+            continue
+        return match.end()
+    return -1
+
+
+def shape_reply(headline: str, details: str = "") -> tuple[str, str]:
+    """One short headline and the rest as details, whatever the model sent.
+
+    The headline is what the pill shows. One that runs past HEADLINE_MAX keeps
+    its first sentence and moves the rest below; one long sentence is cut at a
+    word. Nothing is dropped, so no surface ever has to fit an essay.
+    """
+    headline, details = (headline or "").strip(), (details or "").strip()
+    if len(headline) <= HEADLINE_MAX:
+        return headline, details
+    end = _first_sentence_end(headline)
+    first, rest = (headline[:end], headline[end:].strip()) if 0 < end <= HEADLINE_MAX else (headline, "")
+    if len(first) > HEADLINE_MAX:
+        space = first.rfind(" ", 0, HEADLINE_MAX - 1)
+        first, rest = first[:space].rstrip(",;:") + "…", (first[space + 1:] + " " + rest).strip()
+    return first, " ".join(p for p in (rest, details) if p)
+
+
+def _sources(content) -> tuple[list[dict], list[dict]]:
+    """Pages the model read (fetched) and pages it saw in search results."""
+    read, seen = [], []
+    for block in content:
+        if block.type == "web_fetch_tool_result":
+            result = getattr(block, "content", None)
+            url = getattr(result, "url", None)
+            title = getattr(getattr(getattr(result, "content", None), "title", None), "__str__", lambda: None)()
+            if url:
+                read.append({"url": url, "title": title or url})
+        elif block.type == "web_search_tool_result" and isinstance(getattr(block, "content", None), list):
+            seen += [{"url": r.url, "title": getattr(r, "title", None) or r.url}
+                     for r in block.content if getattr(r, "url", None)]
+    return read, seen
+
+
+def _said(block) -> tuple[str, str]:
+    data = block.input or {}
+    return data.get("headline") or data.get("text") or "", data.get("details") or ""
+
+
 def _settled(uses, results) -> bool:
     """Every change in this step happened exactly as asked."""
     return (all(use.name in _PLAIN_WRITES for use in uses)
@@ -108,10 +168,11 @@ def _settled(uses, results) -> bool:
 
 
 def held_in_last_turn(conversation: list[ConversationTurn]) -> list[dict]:
-    """What the previous reply left waiting for the user's confirmation."""
+    """What the previous reply left waiting for the user: held changes and proposals."""
     if not conversation or conversation[-1].kind != "command":
         return []
-    return [o.action.model_dump(mode="json") for o in conversation[-1].outcomes if o.status == "needs_confirmation"]
+    return [o.action.model_dump(mode="json") for o in conversation[-1].outcomes
+            if o.status in ("needs_confirmation", "proposed")]
 
 
 async def run_agent(
@@ -126,19 +187,28 @@ async def run_agent(
     effort: str | None = None,
     on_status: Callable[[str], Awaitable[None]] | None = None,
     events: list[dict] | None = None,
+    profile: list[str] | None = None,
     with_trace: bool = False,
 ):
     session = AgentSession(calendar, tz, held=held_in_last_turn(conversation), said=transcript)
+    session.profile = list(profile or [])
     await session.load(events)
+    user_id = usage.user_id if usage is not None else None
+    # Web tools only while there's budget left: a server-side search can't be
+    # refused after it runs, so the cap works by not offering it.
+    web = settings.web_search_enabled and (user_id is None or can_search(user_id))
+    tools = TOOLS + web_tools(tz, settings.web_search_max_uses, settings.web_fetch_max_uses) if web else TOOLS
+    read, seen = [], []
     # Earlier turns refer to events by id; name them from the calendar just read.
     earlier, session.changes = history(conversation, session.titles())
+    note = "" if web or not settings.web_search_enabled else "\nWeb search is unavailable right now (daily limit)."
     messages = earlier + [
-        {"role": "user", "content": f"{session.brief(calendar_view)}\n\nThe user says: {transcript}"},
+        {"role": "user", "content": f"{session.brief(calendar_view)}{note}\n\nThe user says: {transcript}"},
     ]
     system = [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}]
     tokens: dict | None = None
     trace: list[dict] = []
-    reply = ""
+    reply, details = "", ""
     effort = effort or settings.agent_effort
     for step in range(MAX_STEPS):
         extra = {"output_config": {"effort": effort}} if effort else {}
@@ -146,7 +216,7 @@ async def run_agent(
             extra["thinking"] = {"type": "disabled"}
         try:
             response = await _anthropic().messages.create(
-                model=model or settings.agent_model, max_tokens=4096, system=system, tools=TOOLS,
+                model=model or settings.agent_model, max_tokens=4096, system=system, tools=tools,
                 messages=messages, **extra,
             )
         except Exception as exc:
@@ -155,13 +225,24 @@ async def run_agent(
             # Some changes already happened: say so rather than retrying elsewhere.
             reply = "I made some of those changes but couldn't finish. Here's where your calendar stands."
             break
-        tokens = _add_usage(tokens, _usage_counts(response))
+        counts = _usage_counts(response) or {}
+        tokens = _add_usage(tokens, counts)
+        if user_id is not None and counts.get("web_search_requests"):
+            spend_searches(user_id, counts["web_search_requests"])
+        got_read, got_seen = _sources(response.content)
+        read, seen = read + got_read, seen + got_seen
+        server_uses = [b for b in response.content if b.type == "server_tool_use"]
+        session.used_web |= bool(server_uses)
+        trace += [{"step": step, "tool": b.name, "input": b.input, "result": "(server)"} for b in server_uses]
         messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason == "pause_turn":
+            # A long server-side step (a web search) paused: send it back as is.
+            continue
         uses = [block for block in response.content if block.type == "tool_use" and block.name != "say"]
         said = next((block for block in response.content if block.type == "tool_use" and block.name == "say"), None)
         text = " ".join(block.text for block in response.content if block.type == "text").strip()
         if not uses:
-            reply = (said.input.get("text", "") if said else "") or text
+            reply, details = _said(said) if said else (text, "")
             trace.append({"step": step, "calls": step + 1})
             break
         if on_status is not None:
@@ -171,7 +252,7 @@ async def run_agent(
         if said is not None and _settled(uses, results):
             # Fast path: the reply came with the changes and every one of them
             # happened as asked, so it is true as written — no second call.
-            reply = said.input.get("text", "")
+            reply, details = _said(said)
             trace.append({"step": step, "calls": step + 1, "fast_path": True})
             break
         if said is not None:
@@ -182,8 +263,17 @@ async def run_agent(
         reply = "I couldn't finish that in one go. Here's where it stands on your calendar."
     if usage is not None:
         usage.tokens = tokens or {}
-    message: dict = {"transcript": transcript, "actions": session.results,
-                     "reply": reply or "Done."}
+    headline, details = shape_reply(reply or "Done.", details)
+    # `reply` stays the headline so older clients keep working.
+    message: dict = {"transcript": transcript, "actions": session.results, "reply": headline, "headline": headline}
+    if details:
+        message["details"] = details
+    # Pages it read first; search hits only if it read none.
+    sources = list({s["url"]: s for s in (read or seen[:3])}.values())[:5]
+    if sources:
+        message["sources"] = sources
+    if session.remembered or session.forgotten:
+        message["memory"] = {"remember": session.remembered, "forget": session.forgotten}
     if focus := _focus_window(session.results):
         message["focus_window"] = focus
     return (message, trace) if with_trace else message

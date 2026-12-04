@@ -170,6 +170,24 @@ def admit(user_id: str, *, voice: bool) -> Refusal | None:
     )
 
 
+#: Searches, per user and for everyone: each costs about ten commands.
+search_limiter = RateLimiter(Quota(settings.search_limit_per_day, DAY))
+global_search_limiter = RateLimiter(Quota(settings.global_search_limit_per_day, DAY))
+
+
+def can_search(user_id: str) -> bool:
+    """Whether a command may offer the model web search at all."""
+    return search_limiter.has_room(user_id) and global_search_limiter.has_room(_EVERYONE)
+
+
+def spend_searches(user_id: str, count: int) -> None:
+    """Records searches the model made. Server-side searches can't be refused
+    after the fact, so the cap works by withholding the tool once it's reached."""
+    for _ in range(count):
+        search_limiter.allow(user_id)
+        global_search_limiter.allow(_EVERYONE)
+
+
 def refund(user_id: str, *, voice: bool) -> None:
     """Gives back a command that `admit` spent but that never did anything
     paid — a voice session opened and abandoned before a word was said.

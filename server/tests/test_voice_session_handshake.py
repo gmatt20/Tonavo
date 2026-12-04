@@ -664,7 +664,9 @@ def test_a_session_that_took_audio_keeps_its_cost(mock_authenticate, mock_for_us
     mock_fetch_context.return_value = ({"events": []}, set())
 
     async def heard_something(*args):
-        args[-1].audio_seconds = 3.0
+        from app.usage import CommandUsage
+
+        next(a for a in args if isinstance(a, CommandUsage)).audio_seconds = 3.0
 
     mock_listen.side_effect = heard_something
 

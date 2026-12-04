@@ -93,6 +93,7 @@ def test_the_log_line_has_counts_and_no_content():
     assert usage.line() == (
         "command_usage user=user_1 kind=voice audio_seconds=4.3"
         " input_tokens=1800 output_tokens=120 cache_read_tokens=1500 cache_write_tokens=0"
+        " web_searches=0 web_fetches=0"
     )
 
 

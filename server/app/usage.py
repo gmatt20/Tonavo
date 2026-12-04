@@ -34,6 +34,8 @@ class CommandUsage:
             f" output_tokens={self.tokens.get('output_tokens', 0)}"
             f" cache_read_tokens={self.tokens.get('cache_read_input_tokens', 0)}"
             f" cache_write_tokens={self.tokens.get('cache_creation_input_tokens', 0)}"
+            f" web_searches={self.tokens.get('web_search_requests', 0)}"
+            f" web_fetches={self.tokens.get('web_fetch_requests', 0)}"
         )
 
     def log(self) -> None:

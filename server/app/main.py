@@ -24,7 +24,7 @@ from app import clock
 from app.config import settings
 from app.intent.calendar_view import CalendarView, parse_calendar_view
 from app.intent.claude import ClaudeIntentParser
-from app.intent.conversation import ConversationTurn, parse_conversation
+from app.intent.conversation import ConversationTurn, parse_conversation, parse_profile
 from app.rate_limit import admit, refund, usage_warning
 from app.routes.actions import router as actions_router
 from app.routes.auth import router as auth_router
@@ -309,7 +309,7 @@ async def _resolve_command(
     transcript: str, calendar: GoogleCalendarClient, calendar_context: dict, existing_event_ids: set[str],
     user_timezone: str, conversation: list[ConversationTurn], calendar_view: CalendarView | None,
     speak_replies: bool, on_status: Callable[[str], Awaitable[None]] | None = None,
-    usage: CommandUsage | None = None,
+    usage: CommandUsage | None = None, profile: list[str] | None = None,
 ) -> dict:
     """Resolves one already-known transcript — spoken or typed — into the
     {"transcript", "actions", "reply", "focus_window"?, "speech_audio_base64"?}
@@ -323,7 +323,7 @@ async def _resolve_command(
         try:
             message = await run_agent(
                 transcript, calendar, user_timezone, conversation, calendar_view,
-                usage=usage, on_status=on_status, events=calendar_context["events"],
+                usage=usage, on_status=on_status, events=calendar_context["events"], profile=profile,
             )
         except AgentUnavailable:
             logger.exception("Agent unavailable before any change; using the one-shot resolver")
@@ -432,6 +432,7 @@ async def voice_session(ws: WebSocket) -> None:
     try:
         user = await _authenticate(handshake.get("access_token", ""))
         conversation = parse_conversation(handshake.get("conversation", []))
+        profile = parse_profile(handshake.get("profile"))
         calendar_view = parse_calendar_view(handshake.get("calendar_view"))
         calendar = await GoogleCalendarClient.for_user(user["id"])
         additional_window = (calendar_view.window_start, calendar_view.window_end) if calendar_view else None
@@ -459,7 +460,7 @@ async def voice_session(ws: WebSocket) -> None:
     try:
         await _listen_and_answer(
             ws, calendar, calendar_context, existing_event_ids, user_timezone, conversation, calendar_view,
-            speak_replies, usage,
+            speak_replies, usage, profile,
         )
     finally:
         if usage.audio_seconds == 0:
@@ -533,6 +534,7 @@ async def _listen_and_answer(
     calendar_view: CalendarView | None,
     speak_replies: bool,
     usage: CommandUsage,
+    profile: list[str] | None = None,
 ) -> None:
     """The paid half of a voice session: audio in, transcript, then the answer."""
     try:
@@ -551,7 +553,7 @@ async def _listen_and_answer(
     try:
         result = await _resolve_command(
             transcript, calendar, calendar_context, existing_event_ids, user_timezone, conversation,
-            calendar_view, speak_replies, on_status=on_status, usage=usage,
+            calendar_view, speak_replies, on_status=on_status, usage=usage, profile=profile,
         )
     except Exception:
         # Anything unexpected here (a malformed model response, a transient
@@ -579,6 +581,8 @@ class TextCommandPayload(BaseModel):
     # that could silently drift from it.
     conversation: list = Field(default_factory=list)
     calendar_view: dict | None = None
+    #: What the app remembers about the user, sent with every request.
+    profile: list = Field(default_factory=list)
 
 
 @app.post("/commands/text")
@@ -616,6 +620,7 @@ async def text_command(payload: TextCommandPayload, user: dict = Depends(current
         result = await _resolve_command(
             payload.transcript.strip(), calendar, calendar_context, existing_event_ids,
             payload.timezone, conversation, calendar_view, payload.speak_replies, usage=usage,
+            profile=parse_profile(payload.profile),
         )
     except Exception as exc:
         logger.exception("Text command failed while resolving %r", payload.transcript)

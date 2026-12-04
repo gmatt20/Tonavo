@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     agent_effort: str = "low"
     #: "adaptive" (the model's default) or "disabled" — see NOTEBOOK.md, iteration 3.
     agent_thinking: str = "adaptive"
+    # Web search costs $0.01 a search on top of tokens (about ten commands'
+    # worth), so it has its own budget inside the $20/month ceiling: at most
+    # global_search_limit_per_day * $0.01 * 30 ≈ $9/month. Fetching a page is
+    # free apart from tokens.
+    web_search_enabled: bool = True
+    search_limit_per_day: int = 10
+    global_search_limit_per_day: int = 30
+    web_search_max_uses: int = 3
+    web_fetch_max_uses: int = 4
     # Flux TTS voice, "flux-{voice}-{language}". Full voice list: Deepgram docs.
     tts_model: str = "flux-alexis-en"
     # Spoken replies are off. Tonavo is speech in, results on screen: nothing

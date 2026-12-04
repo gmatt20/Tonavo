@@ -53,7 +53,8 @@ TOOLS = [
             "repeat_until": {"type": "string", "description": "Last date, YYYY-MM-DD — only if the user says when it ends"},
             "location": {"type": "string"}, "notes": {"type": "string"},
             "guests": {"type": "array", "items": {"type": "string"}, "description": "Email addresses"},
-            "color_id": {"type": "string", "description": "Google color '1'-'11', only if asked"}},
+            "color_id": {"type": "string", "description": "Google color '1'-'11', only if asked"},
+            "link": {"type": "string", "description": "The page it came from, when you found it on the web"}},
             "required": ["title", "start", "end"]},
     },
     {
@@ -64,7 +65,11 @@ TOOLS = [
                        "scope 'series' moves every occurrence.",
         "input_schema": {"type": "object", "properties": {
             "event_id": {"type": "string"}, "scope": _SCOPE,
-            "start": _TIME, "end": _TIME, "title": {"type": "string"},
+            "start": _TIME, "end": _TIME,
+            "shift_minutes": {"type": "integer", "description": "Move by this much (60 = an hour later, -30 = "
+                                                                "half an hour earlier); keeps the length"},
+            "extend_minutes": {"type": "integer", "description": "Make it this much longer (negative = shorter)"},
+            "title": {"type": "string"},
             "location": {"type": "string"}, "notes": {"type": "string"},
             "add_guests": {"type": "array", "items": {"type": "string"}},
             "remove_guests": {"type": "array", "items": {"type": "string"}},
@@ -103,16 +108,48 @@ TOOLS = [
 ]
 TOOLS.append({
     "name": "say",
-    "description": "Your spoken reply. Call it in the same message as changes you're sure of, worded as if they "
-                   "succeeded; if any doesn't go through, you'll be asked to reply again. Otherwise just answer "
-                   "in plain text.",
-    "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+    "description": "Your reply — always finish by calling this. `headline` is what the user sees at a glance: one "
+                   "short sentence, under 12 words, saying what happened or the answer. `details` is optional, for "
+                   "anything longer (options, reasoning, a list), shown only when they open the app. Call it in the "
+                   "same message as changes you're sure of, worded as if they succeeded; if any doesn't go through, "
+                   "you'll be asked to reply again.",
+    "input_schema": {"type": "object", "properties": {
+        "headline": {"type": "string"},
+        "details": {"type": "string"}},
+        "required": ["headline"]},
+})
+TOOLS.append({
+    "name": "propose_changes",
+    "description": "Suggest changes without making them — when the user asks what you suggest, wants options, or "
+                   "asks you to reorganize something. Each change is a create_event, update_event or delete_event "
+                   "call (tool + args, exactly as you would call it). The user sees them on the calendar and applies "
+                   "the ones they want.",
+    "input_schema": {"type": "object", "properties": {"changes": {"type": "array", "items": {
+        "type": "object", "properties": {
+            "tool": {"type": "string", "enum": ["create_event", "update_event", "delete_event"]},
+            "args": {"type": "object"}},
+        "required": ["tool", "args"]}},
+        "allow_clash": {"type": "boolean", "description": "Suggest changes even where they overlap the calendar or "
+                                                           "each other — only when offering alternatives to choose from"}},
+        "required": ["changes"]},
 })
 TOOLS.append({
     "name": "confirm_pending",
-    "description": "When your previous reply held changes for confirmation and the user now says yes out loud, "
-                   "apply exactly those. Only works on the user's own yes; otherwise ask them to confirm.",
+    "description": "When your previous reply held changes for confirmation or proposed changes, and the user now "
+                   "says yes out loud, apply exactly those. Only works on the user's own yes; otherwise ask them "
+                   "to confirm.",
     "input_schema": {"type": "object", "properties": {}},
+})
+TOOLS.append({
+    "name": "remember",
+    "description": "Keep a lasting fact about the user (an interest, their work, where they live, how they like "
+                   "their days) so later requests can use it. One short fact per call.",
+    "input_schema": {"type": "object", "properties": {"fact": {"type": "string"}}, "required": ["fact"]},
+})
+TOOLS.append({
+    "name": "forget",
+    "description": "Drop something you were keeping about the user, when they say it's wrong or no longer true.",
+    "input_schema": {"type": "object", "properties": {"fact": {"type": "string"}}, "required": ["fact"]},
 })
 TOOLS.append({
     "name": "undo_change",
@@ -121,3 +158,17 @@ TOOLS.append({
     "input_schema": {"type": "object", "properties": {"change_id": {"type": "string"}}, "required": ["change_id"]},
 })
 TOOLS[-1]["cache_control"] = {"type": "ephemeral"}
+
+
+def web_tools(tz: str, search_uses: int, fetch_uses: int) -> list[dict]:
+    """Anthropic's server-side search and fetch: they run inside the API call.
+
+    Basic versions on purpose: the dynamic-filtering ones run code first, which
+    adds time to every search, and Haiku's token prices make that saving small.
+    """
+    return [
+        {"type": "web_search_20250305", "name": "web_search", "max_uses": search_uses,
+         "user_location": {"type": "approximate", "timezone": tz}},
+        {"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": fetch_uses, "max_content_tokens": 6000,
+         "cache_control": {"type": "ephemeral"}},
+    ]

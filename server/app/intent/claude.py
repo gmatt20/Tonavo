@@ -336,6 +336,8 @@ def _usage_counts(response) -> dict[str, int] | None:
         "output_tokens": getattr(usage, "output_tokens", 0) or 0,
         "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
         "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+        "web_search_requests": getattr(getattr(usage, "server_tool_use", None), "web_search_requests", 0) or 0,
+        "web_fetch_requests": getattr(getattr(usage, "server_tool_use", None), "web_fetch_requests", 0) or 0,
     }
 
 
@@ -345,7 +347,7 @@ def _add_usage(total: dict[str, int] | None, more: dict[str, int] | None) -> dic
         return total
     if total is None:
         return dict(more)
-    return {key: total[key] + more[key] for key in total}
+    return {key: total.get(key, 0) + more.get(key, 0) for key in {**total, **more}}
 
 
 def _resolve_zone(user_timezone: str) -> ZoneInfo:

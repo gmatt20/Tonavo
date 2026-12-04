@@ -106,6 +106,14 @@ class AgentSession:
         self._touched: set[str] = set()
         #: Earlier applied changes by id ("c1"), each with its undo payload.
         self.changes = changes or {}
+        self._proposing = False
+        self._allow_clash = False
+        #: What the app remembers about the user, and what this command changed about it.
+        self.profile: list[str] = []
+        #: Set once the model has searched or read the web during this command.
+        self.used_web = False
+        self.remembered: list[str] = []
+        self.forgotten: list[str] = []
         #: What the previous reply held for confirmation, and what the user just said.
         self.held = held or []
         self.said = said
@@ -173,6 +181,8 @@ class AgentSession:
         if calendar_view is not None:
             ws = calendar_view.window_start.astimezone(self.zone)
             parts.append(f"On the user's screen: {calendar_view.mode} view from {ws:%a %b %-d}.")
+        parts.append("What you know about the user:\n" + "\n".join(f"- {fact}" for fact in self.profile)
+                     if self.profile else "What you know about the user: nothing yet beyond their calendar.")
         parts.append("Calendar, next 14 days:\n" + agenda(self.events, self.zone, self.today,
                                                           self.today + timedelta(days=13), self.today, self.rules))
         return "\n".join(parts)
@@ -220,25 +230,88 @@ class AgentSession:
     def _day(self, value: str | None, default: date) -> date:
         return date.fromisoformat(value[:10]) if value else default
 
+    def _label(self, action) -> str:
+        """A line for the change card, from what is being executed — never the model's words."""
+        def when(start, end) -> str:
+            s, e = start.astimezone(self.zone), end.astimezone(self.zone)
+            return f"{s:%a %b %-d}, {fmt(s)}–{fmt(e)}"
+        if isinstance(action, CreateEvent):
+            e = action.event
+            repeat = f" ({describe_rule(e.recurrence)})" if e.recurrence else ""
+            return f"Add '{e.title}' · {when(e.start, e.end)}{repeat}"
+        name = self.titles().get(getattr(action, "event_id", ""), "event")
+        if isinstance(action, DeleteEvent):
+            whole = " (every occurrence)" if action.scope == "series" else ""
+            day = next((day_name(event_day(e, self.zone), self.today) for e in self.events if e["id"] == action.event_id), "")
+            return f"Remove '{name}'{whole}" + (f" · {day}" if day else "")
+        if isinstance(action, UpdateEvent):
+            whole = " (every occurrence)" if action.scope == "series" else ""
+            if action.new_start is not None and action.new_end is not None:
+                return f"Move '{name}'{whole} → {when(action.new_start, action.new_end)}"
+            if action.new_start_date is not None:
+                return f"Move '{name}' → all day {action.new_start_date:%a %b %-d}"
+            if action.new_title:
+                return f"Rename '{name}' to '{action.new_title}'{whole}"
+            if action.new_recurrence is not None:
+                return f"'{name}' now repeats {describe_rule(action.new_recurrence)}" if action.new_recurrence \
+                    else f"'{name}' no longer repeats"
+            if action.new_attendees is not None:
+                return f"Guests on '{name}': {', '.join(a.email for a in action.new_attendees) or 'none'}"
+            return f"Update '{name}'{whole}"
+        return type(action).__name__
+
     def _record(self, action, status: str, reason: str | None = None, **extra) -> dict:
         result = {"action": action.model_dump(mode="json"), "status": status, "reason": reason, **extra}
+        if isinstance(action, (CreateEvent, UpdateEvent, DeleteEvent)):
+            result["label"] = self._label(action)
         self.results.append(result)
         return result
 
     def _claim(self, *event_ids: str | None) -> None:
         """Marks events as changed in this step, refusing any already changed in it."""
+        if self._proposing:
+            return
         ids = {i for i in event_ids if i}
         if clash := ids & self._touched:
             raise ToolError(f"{', '.join(sorted(clash))} was already changed in this same step. Do one thing per "
                             "event per step; look at the result, then decide whether anything else is needed.")
         self._touched |= ids
 
+    def _preview(self, action) -> dict | None:
+        """Where a proposed change would put an event, for drawing it on the calendar."""
+        if isinstance(action, CreateEvent):
+            e = action.event
+            return {"title": e.title, "start": e.start.isoformat(), "end": e.end.isoformat()}
+        if isinstance(action, UpdateEvent) and action.new_start is not None and action.new_end is not None:
+            title = action.new_title or self.titles().get(action.event_id, "")
+            return {"title": title, "start": action.new_start.isoformat(), "end": action.new_end.isoformat()}
+        return None
+
     def _hold(self, action, reason: str) -> str:
         self._record(action, ValidationStatus.NEEDS_CONFIRMATION.value, reason)
         return f"HELD for the user's confirmation, nothing changed yet: {reason}"
 
     def _write(self, action) -> str:
-        """Validates and applies one write; returns what happened in words."""
+        """Validates and applies one write; returns what happened in words.
+
+        While proposing, the write is validated and recorded as a proposal the
+        user can apply — with any clash noted — and nothing is changed.
+        """
+        if self._proposing:
+            # Judge each suggestion against the calendar and the suggestions before
+            # it, so "Apply all" can't double-book two of them.
+            suggested = [{"id": f"suggestion-{i}", "summary": f"{p['title']} (suggested)", "status": "confirmed",
+                          "start": {"dateTime": p["start"]}, "end": {"dateTime": p["end"]}}
+                         for i, r in enumerate(self.results) if r["status"] == "proposed" and (p := r.get("preview"))]
+            checked = ActionValidator().validate(action, self._ids(), self.events + suggested)
+            if checked.status == ValidationStatus.REJECTED:
+                raise ToolError(checked.reason or "That change can't be made.")
+            note = checked.reason if checked.status == ValidationStatus.NEEDS_CONFIRMATION else None
+            if note and not checked.action.is_destructive and not self._allow_clash:
+                raise ToolError(f"Doesn't fit: {note} Choose another time, leave it out, or pass allow_clash to "
+                                "offer it as an alternative.")
+            self._record(checked.action, "proposed", note, preview=self._preview(checked.action))
+            return "Proposed." + (f" Note: {note}" if note else "")
         if self.writes >= _MAX_WRITES:
             raise ToolError("Too many changes for one request. Stop and tell the user what's done.")
         checked = ActionValidator().validate(action, self._ids(), self.events)
@@ -326,7 +399,13 @@ class AgentSession:
                                 repeat_count: int | None = None, repeat_until: str | None = None,
                                 repeat_interval: int | None = None,
                                 location: str | None = None, notes: str | None = None,
-                                guests: list[str] | None = None, color_id: str | None = None) -> str:
+                                guests: list[str] | None = None, color_id: str | None = None,
+                                link: str | None = None) -> str:
+        if self._proposing and self.used_web and not link:
+            # Something found on the web goes on a calendar only with where it came from.
+            raise ToolError("Include `link`: the page this came from, so the user can check it.")
+        if link:
+            notes = f"{notes}\n\n{link}".strip() if notes else link
         begin, finish = self._local(start), self._local(end)
         if finish <= begin:
             raise ToolError("end must be after start.")
@@ -356,9 +435,23 @@ class AgentSession:
                                 end: str | None = None, title: str | None = None, location: str | None = None,
                                 notes: str | None = None, add_guests: list[str] | None = None,
                                 remove_guests: list[str] | None = None, repeat_days: list[str] | None = None,
-                                repeat_interval: int | None = None, color_id: str | None = None) -> str:
+                                repeat_interval: int | None = None, color_id: str | None = None,
+                                shift_minutes: int | None = None, extend_minutes: int | None = None) -> str:
         target = self._find(event_id)
         series_id = target.get("recurringEventId") or (event_id if event_id in self.rules else None)
+        if (shift_minutes or extend_minutes) and "dateTime" in target.get("start", {}):
+            # Relative changes are worked out here, not by the model ("30 minutes
+            # longer" once came back shorter), and before any scope branch so every
+            # path gets them.
+            base_start = self._local(start) if start else self._local(target["start"]["dateTime"])
+            base_end = self._local(end) if end else base_start + (
+                self._local(target["end"]["dateTime"]) - self._local(target["start"]["dateTime"]))
+            shift = timedelta(minutes=int(shift_minutes or 0))
+            moved_start = base_start + shift
+            moved_end = base_end + shift + timedelta(minutes=int(extend_minutes or 0))
+            if moved_end <= moved_start:
+                raise ToolError("That would leave the event with no time at all.")
+            start, end = moved_start.strftime("%Y-%m-%dT%H:%M"), moved_end.strftime("%Y-%m-%dT%H:%M")
         if scope == "following" and series_id is not None:
             return await self._update_following(target, series_id, start, end, title, location, notes,
                                                 add_guests, remove_guests, repeat_days, color_id)
@@ -411,8 +504,12 @@ class AgentSession:
             return outcome
         name = title or target.get("summary")
         moved = f" now {new_start:%a %b %-d} {fmt(new_start)}–{fmt(new_end)}" if new_start and not whole else ""
-        if whole and new_start:
-            moved = f" every occurrence now {fmt(new_start)}–{fmt(new_end)}"
+        if whole and (new_start or new_end):
+            shown_start = new_start or self._local(target["start"]["dateTime"])
+            shown_end = new_end or self._local(target["end"]["dateTime"])
+            moved = f" every occurrence now {fmt(shown_start)}–{fmt(shown_end)}"
+        elif new_end and not new_start:
+            moved = f" now ends {fmt(new_end)}"
         changed = _details(location, notes, [g.email for g in guests] if guests is not None else None)
         if recurrence:
             changed += f", {describe_rule(recurrence)}"
@@ -480,6 +577,9 @@ class AgentSession:
         # series' occurrences from the split on.
         remaining = [e for e in self.events if not (e.get("recurringEventId") == series_id
                                                     and self._split_point(e) >= split)]
+        if self._proposing:
+            self._write(end_old)
+            return self._write(create)
         checked = ActionValidator().validate(create, self._ids(), remaining)
         if checked.status != ValidationStatus.OK:
             reason = checked.reason or "That needs your confirmation."
@@ -491,6 +591,32 @@ class AgentSession:
         return (f"Done: from {split:%a %b %-d} on, '{create.event.title}' is {begin:%a} {fmt(begin)}–{fmt(finish)}, "
                 f"{describe_rule(new_rule)}; earlier ones unchanged.")
 
+    async def tool_propose_changes(self, changes: list[dict], allow_clash: bool = False) -> str:
+        """Suggested changes, built exactly like real ones but applied only if the user agrees.
+
+        Suggestions fit the calendar — and each other — unless the model says it
+        is offering overlapping alternatives: "find events that fit my
+        schedule" once came back with one on top of a standing commitment.
+        """
+        allowed = {"create_event", "update_event", "delete_event"}
+        notes = []
+        self._proposing = True
+        self._allow_clash = bool(allow_clash)
+        try:
+            for i, change in enumerate(changes, 1):
+                tool = change.get("tool")
+                if tool not in allowed:
+                    raise ToolError(f"Change {i}: tool must be one of {sorted(allowed)}.")
+                try:
+                    notes.append(f"{i}. {await getattr(self, f'tool_{tool}')(**(change.get('args') or {}))}")
+                except ToolError as exc:
+                    notes.append(f"{i}. Not proposed: {exc}")
+        finally:
+            self._proposing = False
+            self._allow_clash = False
+            self._touched = set()
+        return ("Shown to the user as suggestions to apply; nothing changed yet.\n" + "\n".join(notes))
+
     async def tool_confirm_pending(self) -> str:
         """Applies exactly what the previous reply held, when the user said yes out loud.
 
@@ -499,7 +625,7 @@ class AgentSession:
         transcript that is itself an affirmation can.
         """
         if not self.held:
-            raise ToolError("Nothing is waiting for confirmation from your last reply.")
+            raise ToolError("Nothing from your last reply is waiting to be confirmed or applied.")
         if not _AFFIRMATION.search(self.said):
             raise ToolError("Only the user's own yes confirms. Ask them to say yes or tap Confirm.")
         from pydantic import TypeAdapter
@@ -516,6 +642,23 @@ class AgentSession:
             done.append(raw.get("type", "change"))
         self.held = []
         return f"Done: confirmed {len(done)} held change(s)."
+
+    async def tool_remember(self, fact: str) -> str:
+        fact = " ".join(fact.split())[:200]
+        if not fact:
+            raise ToolError("Give the fact to remember.")
+        self.remembered.append(fact)
+        return "Remembered: the app keeps it and you'll see it with future requests."
+
+    async def tool_forget(self, fact: str) -> str:
+        known = self.profile + self.remembered
+        match = max(known, key=lambda k: _matches(fact, k), default=None)
+        if match is None or _matches(fact, match) < 0.5:
+            raise ToolError(f"Nothing like that is remembered. Known: {'; '.join(known) or 'nothing'}.")
+        self.forgotten.append(match)
+        if match in self.remembered:
+            self.remembered.remove(match)
+        return f"Forgotten: {match}"
 
     async def tool_undo_change(self, change_id: str) -> str:
         change = self.changes.get(change_id)
