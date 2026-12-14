@@ -331,6 +331,12 @@ turns, zero long headlines, $0.002 per scenario (search included), 16 searches.
   the order should be to ask first. Event research relies on search snippets
   plus one or two fetches, and dates on aggregator pages are sometimes stale.
 - **"Do the rest" after a single edit** still sometimes asks instead of acting.
+- **Research results as a wall of text** (backlogged 2026-12-03): "find tech
+  events in LA/OC" found ~10 events, but most clashed with study blocks, so
+  fit-by-default rejected them and the agent listed everything in details with
+  nothing to tap. Wanted: events that fit as cards with Apply, clashing ones as
+  cards marked with the conflict (Apply anyway / Go to). Write a scenario first,
+  then measure.
 - **Simulated-user variance**: SIM scenarios are noisier; consider a stronger
   simulator model or fixed seeds for the user's phrasing.
 
